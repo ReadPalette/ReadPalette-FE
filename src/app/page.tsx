@@ -36,7 +36,7 @@ export default function HomePage() {
       api.library.all({ status: "COMPLETED", sort: "finished_desc" }, (page) => page.items.every(thisYear)),
     ]);
     return { reading, want, done: { total_count: done.total_count, thisYear: done.items.filter(thisYear) } };
-  }, [version]);
+  }, [], [version]);
 
   const today = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", weekday: "long" }).format(new Date());
 

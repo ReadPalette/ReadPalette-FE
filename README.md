@@ -38,19 +38,21 @@ npm run dev                  # http://localhost:3000
 |---|---|---|
 | 로그인·가입 | `/login` | `POST /auth/login`, `POST /auth/register`, `GET /users/me` |
 | 홈 | `/` | `GET /library`, `PATCH /library/{id}`, `PATCH /library/{id}/progress`, `GET /recommendations` |
-| 책 찾기 | `/search` | `GET /books/search`, `GET /books/categories`, `GET /books/bestsellers`, `GET /books/{item_id}`, `POST /library` |
-| 내 서재 | `/library` | `GET /library`, `PATCH /library/{id}`, `PATCH .../progress`, `PUT .../review`, `PUT .../tags`, `DELETE /library/{id}`, `GET·POST·DELETE /tags` |
+| 책 찾기 | `/search` | `GET /books/search`, `GET /books/categories`, `GET /books/bestsellers`, `GET /books/{item_id}`, `POST /library`(독서 형태 선택 가능) |
+| 내 서재 | `/library` | `GET /library`, `PATCH /library/{id}`, `PATCH .../progress`, `PATCH .../format`, `PUT .../review`, `PUT .../tags`, `DELETE /library/{id}`, `GET·POST·DELETE /tags` |
 | 취향 | `/taste` | `GET /statistics/preferences`, `GET /statistics/yearly` |
 | 추천 | `/picks` | `GET /recommendations`, `POST /library` |
 
-### 백엔드 구현 상태 (FE API 연동 명세 v0.3 · BE develop `efd2637` 기준)
-- **연결됨 (14개):** 인증, 내 정보, 도서 통합 검색(종이책·전자책)·분류·베스트셀러·상세, 서재 추가·목록·상세·상태 변경·삭제, 누적 쪽수 정정, 오늘 읽은 쪽수(`POST /library/{id}/sessions`)
-- **예정:** 별점·감상, 태그, 통계, 추천 (그 밖에 독서 형태·메모·연간 목표는 확장 제안)
+### 백엔드 구현 상태 (FE API 연동 명세 v0.3 · BE develop `6570bc4` 기준)
+- **연결됨 (16개):** 인증, 내 정보, 도서 통합 검색(종이책·전자책)·분류·베스트셀러·상세, 서재 추가·목록·상세·상태 변경·삭제, 누적 쪽수 정정, 오늘 읽은 쪽수(`POST /library/{id}/sessions`), 독서 형태(`PATCH /library/{id}/format`), 별점·감상(`PUT /library/{id}/review`)
+- **예정:** 태그, 통계, 추천 (그 밖에 메모·연간 목표는 확장 제안)
 
 예정 기능은 `src/lib/features.ts` 의 상태표로 관리합니다. 값이 `false` 면 API를 부르지 않고 화면에 '준비 중'만 짧게 보여 주고(API 경로는 화면에 적지 않음), BE에 병합되면 `true` 로 바꾸면 됩니다. 404·405 응답만 보고 "없는 API"라고 짐작하지 않습니다 (없는 기록도 404이기 때문).
-- 별점·감상 저장, 태그 → '준비 중' 안내, 저장 버튼 잠금
+- 태그 → '준비 중' 안내
 - 취향 화면 → 열리면 볼 수 있는 항목만 안내
 - 추천 화면·홈 '다음 한 권' → 내 서재에 없는 국내도서 베스트셀러로 대신 보여 줌 (맞춤 추천이 아니라고 안내)
+
+독서 형태(종이책·전자책·오디오북)는 사용자가 고르는 값이고 YES24 상품 유형(전자책 상품 표시)과는 따로 둡니다. 고른 형태를 다시 누르면 미지정으로 돌아갑니다.
 
 '오늘 읽은 쪽수'는 기록마다 `request_id`(UUID)를 만들고, 연결이 끊기거나 서버 오류로 다시 보낼 때는 같은 값을 써서 두 번 더해지지 않게 합니다.
 

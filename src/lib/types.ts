@@ -1,4 +1,4 @@
-// ReadPalette FE API 연동 명세 v0.3 (BE develop efd2637)의 응답 타입. JSON은 snake_case 그대로 쓴다.
+// ReadPalette FE API 연동 명세 v0.3 + BE develop 6570bc4(독서 형태 #44, 별점·감상 #45)의 응답 타입. JSON은 snake_case 그대로 쓴다.
 
 export type ReadingStatus = "WANT_TO_READ" | "READING" | "COMPLETED";
 
@@ -10,6 +10,17 @@ export const STATUS_LABEL: Record<ReadingStatus, string> = {
 };
 
 export const STATUS_ORDER: ReadingStatus[] = ["READING", "WANT_TO_READ", "COMPLETED"];
+
+/** 사용자가 어떤 형태로 읽는지 (YES24 상품 유형과는 별개). null 은 미지정 */
+export type ReadingFormat = "PAPER" | "EBOOK" | "AUDIOBOOK";
+
+export const FORMAT_LABEL: Record<ReadingFormat, string> = {
+  PAPER: "종이책",
+  EBOOK: "전자책",
+  AUDIOBOOK: "오디오북",
+};
+
+export const FORMAT_ORDER: ReadingFormat[] = ["PAPER", "EBOOK", "AUDIOBOOK"];
 
 export interface User {
   id: number;
@@ -72,6 +83,7 @@ export interface LibraryItem {
   id: number;
   yes24_item_id: number;
   status: ReadingStatus;
+  reading_format: ReadingFormat | null;
   current_page: number;
   total_pages: number | null;
   progress_percent: number | null;

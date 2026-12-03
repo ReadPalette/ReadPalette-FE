@@ -8,8 +8,8 @@ import { api, ApiError, errorText } from "@/lib/api";
 import { isEbook, pad2, shortCategory, year } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { useLoad } from "@/lib/useLoad";
-import type { BookSummary, PageList, ReadingStatus } from "@/lib/types";
-import { STATUS_LABEL } from "@/lib/types";
+import type { BookSummary, PageList, ReadingFormat, ReadingStatus } from "@/lib/types";
+import { FORMAT_LABEL, FORMAT_ORDER, STATUS_LABEL } from "@/lib/types";
 
 /**
  * 책 찾기
@@ -84,7 +84,7 @@ export default function SearchPage() {
         <p className="small muted">
           {q ? (
             <>
-              ‘{q}’ 검색 결과 {total.toLocaleString()}권 ·{" "}
+              ‘{q}’ {first.state === "ok" ? `검색 결과 ${total.toLocaleString()}권` : "찾는 중"} ·{" "}
               <button type="button" className="link" onClick={() => { setInput(""); reset(""); }}>
                 베스트셀러로 돌아가기
               </button>
@@ -154,6 +154,7 @@ export default function SearchPage() {
 function BookPanel({ book }: { book: BookSummary | null }) {
   const toast = useToast();
   const [status, setStatus] = useState<ReadingStatus>("WANT_TO_READ");
+  const [format, setFormat] = useState<ReadingFormat | null>(null);
   const [added, setAdded] = useState<ReadingStatus | "EXISTS" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -179,7 +180,7 @@ function BookPanel({ book }: { book: BookSummary | null }) {
     setBusy(true);
     setError(null);
     try {
-      await api.library.create(book.yes24_item_id, status);
+      await api.library.create(book.yes24_item_id, status, format);
       setAdded(status);
       toast(`‘${STATUS_LABEL[status]}’에 담았어요`);
     } catch (err) {
@@ -234,6 +235,16 @@ function BookPanel({ book }: { book: BookSummary | null }) {
                   <input type="radio" name="status" value={s} checked={status === s} onChange={() => setStatus(s)} />
                   <span>{STATUS_LABEL[s]}</span>
                 </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="radios">
+            <legend>읽는 형태 <span className="muted" style={{ fontWeight: 400 }}>(선택)</span></legend>
+            <div className="opts">
+              {FORMAT_ORDER.map((f) => (
+                <button key={f} type="button" className="opt" aria-pressed={format === f} onClick={() => setFormat(format === f ? null : f)}>
+                  {FORMAT_LABEL[f]}
+                </button>
               ))}
             </div>
           </fieldset>

@@ -10,6 +10,7 @@ import type {
   MonthlyStats,
   PageList,
   Preferences,
+  ReadingFormat,
   ReadingSession,
   ReadingStatus,
   Recommendations,
@@ -126,12 +127,15 @@ export const api = {
     list: (q: { status?: ReadingStatus; tag_id?: number; page?: number; page_size?: number; sort?: LibrarySort } = {}) =>
       request<PageList<LibraryItem>>("GET", "/library", { query: q }),
     get: (id: number) => request<LibraryItem>("GET", `/library/${id}`),
-    create: (yes24_item_id: number, status: ReadingStatus = "WANT_TO_READ") =>
-      request<LibraryItem>("POST", "/library", { body: { yes24_item_id, status } }),
+    create: (yes24_item_id: number, status: ReadingStatus = "WANT_TO_READ", reading_format: ReadingFormat | null = null) =>
+      request<LibraryItem>("POST", "/library", { body: { yes24_item_id, status, reading_format } }),
     setStatus: (id: number, status: ReadingStatus) =>
       request<LibraryItem>("PATCH", `/library/${id}`, { body: { status } }),
     setProgress: (id: number, current_page: number) =>
       request<LibraryItem>("PATCH", `/library/${id}/progress`, { body: { current_page } }),
+    /** 독서 형태만 바꾼다 (진도·상태·날짜·평가는 그대로). null 은 미지정 */
+    setFormat: (id: number, reading_format: ReadingFormat | null) =>
+      request<LibraryItem>("PATCH", `/library/${id}/format`, { body: { reading_format } }),
     setReview: (id: number, rating: number | null, review: string | null) =>
       request<LibraryItem>("PUT", `/library/${id}/review`, { body: { rating, review } }),
     setTags: (id: number, tag_ids: number[]) =>

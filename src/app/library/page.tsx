@@ -7,11 +7,11 @@ import { HalfStars, StarsText } from "@/components/HalfStars";
 import { ErrorNotice, PendingNote } from "@/components/Notice";
 import { api, ApiError } from "@/lib/api";
 import { FEATURES } from "@/lib/features";
-import { isEbook, kstDate, ratingWord, shortCategory } from "@/lib/format";
+import { kstDate, ratingWord, shortCategory } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { maybe, useLoad } from "@/lib/useLoad";
 import type { LibraryItem, ReadingStatus, Tag } from "@/lib/types";
-import { STATUS_LABEL, STATUS_ORDER } from "@/lib/types";
+import { FORMAT_LABEL, FORMAT_ORDER, STATUS_LABEL, STATUS_ORDER } from "@/lib/types";
 
 /**
  * 내 서재
@@ -31,6 +31,7 @@ export default function LibraryPage() {
       Promise.all(STATUS_ORDER.map((s) => maybe(api.library.list({ status: s, page_size: 1 })))).then((rs) =>
         Object.fromEntries(STATUS_ORDER.map((s, i) => [s, rs[i]?.total_count ?? 0])) as Record<ReadingStatus, number>,
       ),
+    [],
     [version],
   );
   // 처음 열 때는 책이 있는 첫 탭을 고른다 (권수를 못 불러오면 '읽는 중')
@@ -48,7 +49,7 @@ export default function LibraryPage() {
     const items = pages.flatMap((p) => p.items).filter((it) => !seen.has(it.id) && seen.add(it.id));
     const last = pages[pages.length - 1];
     return { items, total_count: last.total_count, hasMore: last.page < last.total_pages };
-  }, [tab, version, pageCount]);
+  }, [tab], [version, pageCount]);
 
   const items = list.state === "ok" && list.data ? list.data.items : [];
   const sel = items.find((r) => r.id === selId) ?? items[0] ?? null;
@@ -99,7 +100,7 @@ export default function LibraryPage() {
                           <button type="button" className="pick-btn" aria-pressed={r === sel} onClick={() => setSelId(r.id)}>
                             {r.book?.title ?? `YES24 상품 ${r.yes24_item_id}`}
                           </button>
-                          <p className="small muted">{r.book?.author ?? "도서 정보를 불러오지 못했어요"}</p>
+                          <p className="small muted">{[r.book?.author ?? "도서 정보를 불러오지 못했어요", r.reading_format ? FORMAT_LABEL[r.reading_format] : null].filter(Boolean).join(" · ")}</p>
                         </div>
                       </div>
                     </td>
@@ -194,7 +195,7 @@ function Editor({ item, onChanged }: { item: LibraryItem; onChanged: () => void 
         <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
           <span className={`status-label ${it.status}`} style={{ alignSelf: "flex-start" }}>{STATUS_LABEL[it.status]}</span>
           <h2>{b?.title ?? `YES24 상품 ${it.yes24_item_id}`}</h2>
-          <p className="small muted">{b ? [b.author, isEbook(b.category_name) ? "전자책" : null, shortCategory(b.category_name)].filter(Boolean).join(" · ") : "YES24에서 도서 정보를 불러오지 못했어요"}</p>
+          <p className="small muted">{b ? [b.author, shortCategory(b.category_name)].filter(Boolean).join(" · ") : "YES24에서 도서 정보를 불러오지 못했어요"}</p>
         </div>
       </div>
 
@@ -213,6 +214,23 @@ function Editor({ item, onChanged }: { item: LibraryItem; onChanged: () => void 
                     run("status", () => api.library.setStatus(it.id, s), `‘${STATUS_LABEL[s]}’으로 옮겼어요`);
                   }}>
                   {STATUS_LABEL[s]}
+                </button>
+              ))}
+            </div>
+          </dd>
+        </div>
+        <div>
+          <dt id="fmt-l">형태</dt>
+          <dd>
+            <div className="seg" role="group" aria-labelledby="fmt-l">
+              {FORMAT_ORDER.map((f) => (
+                <button key={f} type="button" aria-pressed={it.reading_format === f} disabled={busy === "format"}
+                  onClick={() => {
+                    // 고른 형태를 다시 누르면 '미지정'으로 되돌린다
+                    const next = it.reading_format === f ? null : f;
+                    run("format", () => api.library.setFormat(it.id, next), next ? `‘${FORMAT_LABEL[next]}’으로 바꿨어요` : "형태를 지웠어요");
+                  }}>
+                  {FORMAT_LABEL[f]}
                 </button>
               ))}
             </div>
@@ -250,6 +268,7 @@ function Editor({ item, onChanged }: { item: LibraryItem; onChanged: () => void 
         </div>
       ) : null}
       {err("status")}
+      {err("format")}
       {err("progress")}
 
       <div className="field">
