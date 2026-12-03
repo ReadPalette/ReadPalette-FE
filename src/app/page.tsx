@@ -4,48 +4,40 @@ import Link from "next/link";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { Cover, spineColor } from "@/components/Cover";
 import { ErrorNotice } from "@/components/Notice";
+import { FEATURES } from "@/lib/features";
 import { api, ApiError, errorText } from "@/lib/api";
 import { useUser } from "@/lib/auth";
 import { josa, kstDate, kstYear } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { loadPicks } from "@/lib/picks";
-import { useLoad } from "@/lib/useLoad";
-import type { LibraryItem } from "@/lib/types";
-
-const GOAL_KEY = "readpalette.yearlyGoal";
+import { type Load, useLoad } from "@/lib/useLoad";
+import type { LibraryItem, YearlyGoal } from "@/lib/types";
 
 /**
- * 홈
+ * 홈 — 영역마다 따로 불러와서, 한 곳이 실패해도 나머지는 보인다.
  * - 이어 읽기: GET /library?status=READING → 오늘 읽은 쪽수 POST /library/{id}/sessions
  * - 읽을 예정: GET /library?status=WANT_TO_READ → 읽기 시작 PATCH /library/{id}
  * - 다음 한 권: GET /recommendations (예정이라 지금은 서재에 없는 베스트셀러로 대신)
  * - 올해의 책장: GET /library?status=COMPLETED&sort=finished_desc 를 올해 완독이 끝날 때까지 페이지마다 불러온다
+ * - 확장 제안(features.ts): 연간 목표 GET·PUT /goals/yearly, 독서 활동 GET /statistics/activity
  */
 export default function HomePage() {
   const user = useUser();
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((v) => v + 1);
 
-  const [data, reload] = useLoad(async () => {
+  const [reading, reloadReading] = useLoad(() => api.library.all({ status: "READING", sort: "updated_desc" }), [], [version]);
+  const [want, reloadWant] = useLoad(() => api.library.list({ status: "WANT_TO_READ", page_size: 3 }), [], [version]);
+  const [done, reloadDone] = useLoad(async () => {
     const y = kstYear();
     const thisYear = (it: LibraryItem) => !!it.finished_at && kstYear(it.finished_at) === y;
-    const [reading, want, done] = await Promise.all([
-      api.library.all({ status: "READING", sort: "updated_desc" }),
-      api.library.list({ status: "WANT_TO_READ", page_size: 3 }),
-      // 완독일 최신순이라, 한 페이지에 작년 책이 섞이면 그 뒤는 볼 필요가 없다
-      api.library.all({ status: "COMPLETED", sort: "finished_desc" }, (page) => page.items.every(thisYear)),
-    ]);
-    return { reading, want, done: { total_count: done.total_count, thisYear: done.items.filter(thisYear) } };
-  }, [version]);
+    // 완독일 최신순이라, 한 페이지에 작년 책이 섞이면 그 뒤는 볼 필요가 없다
+    const r = await api.library.all({ status: "COMPLETED", sort: "finished_desc" }, (page) => page.items.every(thisYear));
+    return { items: r.items.filter(thisYear), complete: r.complete };
+  }, [], [version]);
 
   const today = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", weekday: "long" }).format(new Date());
-
-  if (data.state === "loading") return <p className="loading">서재를 펼치는 중이에요…</p>;
-  if (data.state === "error") return <div style={{ paddingTop: 48 }}><ErrorNotice error={data.error} onRetry={reload} /></div>;
-
-  const { reading, want, done } = data.data;
-  const cur = reading.items[0];
-  const finishedThisYear = done.thisYear;
+  const cur = reading.state === "ok" ? reading.data.items[0] : undefined;
 
   return (
     <>
@@ -60,21 +52,26 @@ export default function HomePage() {
         </h1>
         <aside className="week" aria-label="서재 한눈에">
           <dl className="stats">
-            <div className="key"><dt>올해 완독</dt><dd>{finishedThisYear.length}<small>권</small></dd></div>
-            <div><dt>읽는 중</dt><dd>{reading.total_count}<small>권</small></dd></div>
-            <div><dt>읽을 예정</dt><dd>{want.total_count}<small>권</small></dd></div>
+            <div className="key"><dt>올해 완독</dt><dd><Count load={done} pick={(d) => d.items.length} more={(d) => !d.complete} /></dd></div>
+            <div><dt>읽는 중</dt><dd><Count load={reading} pick={(d) => d.total_count} /></dd></div>
+            <div><dt>읽을 예정</dt><dd><Count load={want} pick={(d) => d.total_count} /></dd></div>
           </dl>
+          {FEATURES.activity ? <Activity version={version} /> : null}
         </aside>
       </div>
 
       <div className="home-grid">
         <section className="sec" aria-labelledby="h-now">
           <div className="sec-h"><span className="num">01</span><h2 id="h-now">이어 읽기</h2></div>
-          <NowReading items={reading.items} onChanged={refresh} />
+          {reading.state === "loading" ? <p className="small muted">불러오는 중이에요…</p> : null}
+          {reading.state === "error" ? <ErrorNotice error={reading.error} onRetry={reloadReading} /> : null}
+          {reading.state === "ok" ? <NowReading items={reading.data.items} onChanged={refresh} /> : null}
         </section>
         <section className="sec" aria-labelledby="h-want">
           <div className="sec-h"><span className="num">02</span><h2 id="h-want">읽을 예정</h2></div>
-          <WantList items={want.items} onChanged={refresh} />
+          {want.state === "loading" ? <p className="small muted">불러오는 중이에요…</p> : null}
+          {want.state === "error" ? <ErrorNotice error={want.error} onRetry={reloadWant} /> : null}
+          {want.state === "ok" ? <WantList items={want.data.items} onChanged={refresh} /> : null}
         </section>
         <section className="sec" aria-labelledby="h-pick">
           <div className="sec-h"><span className="num">03</span><h2 id="h-pick">다음 한 권</h2></div>
@@ -82,8 +79,38 @@ export default function HomePage() {
         </section>
       </div>
 
-      <YearShelf finished={finishedThisYear} />
+      <YearShelf done={done} onRetry={reloadDone} />
     </>
+  );
+}
+
+/** 숫자 하나. 못 불러오면 0 이 아니라 '—', 상한에 걸려 일부만 셌으면 '이상'을 붙인다 */
+function Count<T>({ load, pick, more }: { load: Load<T>; pick: (d: T) => number; more?: (d: T) => boolean }) {
+  if (load.state === "loading") return <span className="muted">…</span>;
+  if (load.state === "error") return <span className="muted" title="불러오지 못했어요">—</span>;
+  return <>{pick(load.data)}<small>{more?.(load.data) ? "권 이상" : "권"}</small></>;
+}
+
+/** 확장 제안 GET /statistics/activity: 연속 기록과 최근 7일 */
+function Activity({ version }: { version: number }) {
+  const [act, reload] = useLoad(() => api.stats.activity(), [], [version]);
+  if (act.state === "loading") return null;
+  if (act.state === "error") return <ErrorNotice error={act.error} onRetry={reload} />;
+  const a = act.data;
+  const week = a.pages_last_14.slice(-7);
+  return (
+    <div className="streak">
+      <p className="small"><b>{a.streak}일</b> 연속 기록 · 오늘 {a.today_logged ? `${a.today_pages}쪽` : "아직"}</p>
+      <ol className="days" aria-label="최근 7일 읽은 쪽수">
+        {week.map((d, i) => (
+          <li key={d.date} className={`${d.pages ? "on" : ""} ${i === week.length - 1 ? "today" : ""}`} title={`${d.date} ${d.pages}쪽`}>
+            <i aria-hidden="true" />
+            <span>{Number(d.date.slice(8))}</span>
+            <span className="sr">{d.pages}쪽</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -94,7 +121,8 @@ function NowReading({ items, onChanged }: { items: LibraryItem[]; onChanged: () 
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   // 실패한 요청을 다시 보낼 때는 같은 request_id 를 쓴다 (서버가 두 번 더하지 않게)
-  const pendingReq = useRef<{ itemId: number; pages: number; requestId: string } | null>(null);
+  const [pending, setPending] = useState<{ itemId: number; pages: number; requestId: string } | null>(null);
+  const inFlight = useRef(false); // 두 번 눌러도 한 번만 보낸다
   const cur = items.find((r) => r.id === id) ?? items[0];
 
   if (!cur) {
@@ -107,31 +135,50 @@ function NowReading({ items, onChanged }: { items: LibraryItem[]; onChanged: () 
   }
   const b = cur.book;
   const pct = Math.round(cur.progress_percent ?? 0);
+  const retrying = pending?.itemId === cur.id && pending.pages === Number(pages);
 
   async function log(e: React.FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (inFlight.current) return;
     const add = Number(pages);
     if (!Number.isInteger(add) || add < 1 || add > 2000) return setError(new Error("오늘 읽은 쪽수를 1~2000 사이 숫자로 적어 주세요"));
-    if (cur.total_pages && cur.current_page + add > cur.total_pages) {
+    const prev = pending;
+    // 같은 책·같은 쪽수를 다시 보내는 거면 같은 request_id 를 쓴다.
+    // 이때는 쪽수 미리 확인을 건너뛴다: 첫 요청이 사실 성공했다면 지금 쪽수에 이미 더해져 있어서 확인이 틀리게 막는다.
+    const retry = !!prev && prev.itemId === cur.id && prev.pages === add;
+    if (!retry && cur.total_pages && cur.current_page + add > cur.total_pages) {
       return setError(new Error(`전체 ${cur.total_pages}쪽을 넘어요. 지금 ${cur.current_page}쪽이라 ${cur.total_pages - cur.current_page}쪽까지 기록할 수 있어요`));
     }
-    const prev = pendingReq.current;
-    const req = prev && prev.itemId === cur.id && prev.pages === add ? prev : { itemId: cur.id, pages: add, requestId: crypto.randomUUID() };
-    pendingReq.current = req;
+    const req = retry && prev ? prev : { itemId: cur.id, pages: add, requestId: crypto.randomUUID() };
+    setPending(req);
     setError(null);
+    inFlight.current = true;
     setBusy(true);
     try {
       const s = await api.library.addSession(cur.id, { request_id: req.requestId, pages_read: add });
-      pendingReq.current = null;
+      setPending(null);
       toast(`+${s.pages_read}쪽 · 지금 ${s.current_page_after}쪽이에요`);
       setPages("");
       onChanged(); // 응답의 쪽수는 처음 기록 때 값이라 서재를 다시 불러온다
     } catch (err) {
-      // 연결 끊김·서버 오류면 같은 요청을 다시 보낼 수 있게 남겨 두고, 입력 오류면 새 요청으로 다시 시작한다
-      if (!(err instanceof ApiError && err.retryable)) pendingReq.current = null;
-      setError(err);
+      // 연결 끊김·서버 오류(503 포함)면 같은 요청을 다시 보낼 수 있게 남겨 두고,
+      // 그 밖(422 쪽수 초과, 409 충돌 등)은 새 요청으로 다시 시작한다
+      if (err instanceof ApiError && err.retryable) {
+        setError(err);
+      } else {
+        setPending(null);
+        if (err instanceof ApiError && err.status === 422 && !err.details.length) {
+          setError(new Error("전체 쪽수를 넘어요. 지금 쪽수를 다시 불러왔어요"));
+          onChanged(); // 다른 곳에서 바뀐 쪽수를 반영한다
+        } else if (err instanceof ApiError && err.status === 409) {
+          setError(new Error("기록이 겹쳤어요. 쪽수를 확인하고 다시 기록해 주세요"));
+          onChanged();
+        } else {
+          setError(err);
+        }
+      }
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -161,7 +208,7 @@ function NowReading({ items, onChanged }: { items: LibraryItem[]; onChanged: () 
             <label htmlFor="log-pages">오늘 읽은 쪽수</label>
             <div className="row">
               <input className="line" id="log-pages" type="number" inputMode="numeric" min={1} max={2000} placeholder="예: 28" value={pages} onChange={(e) => setPages(e.target.value)} />
-              <button className="btn ink sm" disabled={busy}>{busy ? "기록 중…" : "기록"}</button>
+              <button className="btn ink sm" disabled={busy}>{busy ? "기록 중…" : retrying ? "다시 보내기" : "기록"}</button>
             </div>
           </form>
           {error ? (error instanceof ApiError ? <ErrorNotice error={error} /> : <p className="notice err" role="alert">{(error as Error).message}</p>) : null}
@@ -245,40 +292,87 @@ function NextPick({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-/* 올해 목표는 API 명세에 없어서 이 브라우저(localStorage)에만 저장한다 */
+/*
+ * 올해 목표
+ * - FEATURES.goals 가 켜지면 서버(GET·PUT /goals/yearly)에 계정별로 저장한다.
+ * - 꺼져 있으면 이 브라우저(localStorage)에 계정·연도별로만 둔다. 화면에도 '이 기기에만'이라고 밝힌다.
+ */
 const goalListeners = new Set<() => void>();
-const goalStore = {
-  get: () => Number(window.localStorage.getItem(GOAL_KEY)) || 12,
-  set: (v: number) => { window.localStorage.setItem(GOAL_KEY, String(v)); goalListeners.forEach((f) => f()); },
-  subscribe: (f: () => void) => { goalListeners.add(f); return () => goalListeners.delete(f); },
+const localGoal = {
+  key: (userId: number, y: number) => `readpalette.yearlyGoal.${userId}.${y}`,
+  get: (key: string) => Number(window.localStorage.getItem(key)) || null,
+  set: (key: string, v: number) => { window.localStorage.setItem(key, String(v)); goalListeners.forEach((f) => f()); },
+  subscribe: (f: () => void) => { goalListeners.add(f); return () => { goalListeners.delete(f); }; },
 };
 
-function YearShelf({ finished }: { finished: LibraryItem[] }) {
-  const goal = useSyncExternalStore(goalStore.subscribe, goalStore.get, () => 12);
-  const [editing, setEditing] = useState(false);
-  const [now] = useState(() => Date.now());
-  const done = finished.length;
+type Done = { items: LibraryItem[]; complete: boolean };
+
+function YearShelf({ done, onRetry }: { done: Load<Done>; onRetry: () => void }) {
+  const user = useUser();
   const y = kstYear();
+  const key = localGoal.key(user.id, y);
+  const local = useSyncExternalStore(localGoal.subscribe, () => localGoal.get(key), () => null);
+  const [server, reloadServer] = useLoad(() => (FEATURES.goals ? api.goals.get(y) : Promise.resolve(null)), [y]);
+  const [savedServer, setSavedServer] = useState<YearlyGoal | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const [now] = useState(() => Date.now());
+
+  const serverGoal = savedServer ?? (server.state === "ok" ? server.data : null);
+  const goal = FEATURES.goals ? serverGoal?.target_count ?? null : local;
+
+  async function save(v: number) {
+    setSaveError(null);
+    if (!FEATURES.goals) {
+      localGoal.set(key, v);
+      setEditing(false);
+      return;
+    }
+    try {
+      setSavedServer(await api.goals.set(y, v));
+      setEditing(false);
+    } catch (e) {
+      setSaveError(e);
+    }
+  }
+
+  const head = <div className="sec-h"><span className="num">04</span><h2 id="h-goal">올해의 책장</h2></div>;
+  if (done.state !== "ok") {
+    return (
+      <section className="goal" aria-labelledby="h-goal">
+        <div className="goal-main">
+          {head}
+          {done.state === "loading" ? <p className="small muted">불러오는 중이에요…</p> : <ErrorNotice error={done.error} onRetry={onRetry} />}
+        </div>
+      </section>
+    );
+  }
+
+  const finished = done.data.items;
+  const n = finished.length;
+  const slots = goal ?? 12; // 목표가 없을 때는 빈 칸 12개로 자리만 보여 준다
   const ordered = [...finished].reverse(); // 먼저 다 읽은 책부터 칸을 채운다
-  const dense = goal > 48;
+  const dense = Math.max(slots, n) > 48;
 
   const start = new Date(`${y}-01-01T00:00:00+09:00`).getTime();
   const dayN = Math.max(1, Math.ceil((now - start) / 864e5));
   let msg: string;
-  if (done >= goal) msg = "목표를 채웠어요";
-  else if (!done) msg = "첫 권을 완독하면 예상 날짜를 알려 드려요";
+  if (!done.data.complete) msg = "책이 많아 일부만 셌어요";
+  else if (goal == null) msg = "올해 목표를 정해 보세요";
+  else if (n >= goal) msg = "목표를 채웠어요";
+  else if (!n) msg = "첫 권을 완독하면 예상 날짜를 알려 드려요";
   else {
-    const pace = done / dayN;
-    const end = new Date(now + Math.ceil((goal - done) / pace) * 864e5);
+    const pace = n / dayN;
+    const end = new Date(now + Math.ceil((goal - n) / pace) * 864e5);
     msg = kstYear(end) === y ? `이 속도면 ${kstDate(end.toISOString())}에 다 채워요` : `이 속도면 올해 ${Math.round(pace * 365)}권쯤 읽어요`;
   }
 
   return (
     <section className="goal" aria-labelledby="h-goal">
       <div className="goal-main">
-        <div className="sec-h"><span className="num">04</span><h2 id="h-goal">올해의 책장</h2></div>
-        <ol className={`shelf-slots ${dense ? "dense" : ""}`} aria-label={`올해 목표 ${goal}권 중 ${done}권 읽음`}>
-          {Array.from({ length: Math.max(goal, done) }, (_, i) => {
+        {head}
+        <ol className={`shelf-slots ${dense ? "dense" : ""}`} aria-label={goal ? `올해 목표 ${goal}권 중 ${n}권 읽음` : `올해 ${n}권 읽음`}>
+          {Array.from({ length: Math.max(slots, n) }, (_, i) => {
             const r = ordered[i];
             if (r) return <li key={i} className="slot on" style={{ ["--c" as string]: spineColor(r.yes24_item_id) }}>{!dense && r.book ? <b>{r.book.title}</b> : null}</li>;
             return <li key={i} className="slot">{dense ? "" : i + 1}</li>;
@@ -286,26 +380,27 @@ function YearShelf({ finished }: { finished: LibraryItem[] }) {
         </ol>
       </div>
       <aside className="goal-side">
-        <p className="goal-count"><b>{done}</b> / {goal}권</p>
+        <p className="goal-count"><b>{n}</b>{done.data.complete ? "" : "+"} / {goal ?? "—"}권</p>
         <p className="goal-msg">{msg}</p>
+        {FEATURES.goals && server.state === "error" ? <ErrorNotice error={server.error} onRetry={reloadServer} /> : null}
         {editing ? (
           <form className="goal-form" onSubmit={(e) => {
             e.preventDefault();
             const v = Number(new FormData(e.currentTarget).get("goal"));
-            if (v >= 1 && v <= 365) { goalStore.set(v); setEditing(false); }
+            if (Number.isInteger(v) && v >= 1 && v <= 365) save(v);
           }}>
             <label className="sr" htmlFor="goal-in">올해 목표 권수</label>
-            <input className="line" id="goal-in" name="goal" type="number" min={1} max={365} defaultValue={goal} autoFocus />
+            <input className="line" id="goal-in" name="goal" type="number" min={1} max={365} defaultValue={goal ?? 12} autoFocus />
             <span className="small">권</span>
             <button className="btn sm ink">저장</button>
             <button type="button" className="link" onClick={() => setEditing(false)}>취소</button>
           </form>
         ) : (
-          <button type="button" className="link" style={{ alignSelf: "flex-start" }} onClick={() => setEditing(true)}>목표 바꾸기</button>
+          <button type="button" className="link" style={{ alignSelf: "flex-start" }} onClick={() => setEditing(true)}>{goal ? "목표 바꾸기" : "목표 정하기"}</button>
         )}
-        <p className="goal-note">목표는 이 기기에만 저장돼요.</p>
+        {saveError ? <ErrorNotice error={saveError} /> : null}
+        {!FEATURES.goals ? <p className="goal-note">목표는 이 기기에만 저장돼요.</p> : null}
       </aside>
     </section>
   );
 }
-

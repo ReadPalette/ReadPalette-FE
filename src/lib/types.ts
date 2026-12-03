@@ -1,4 +1,5 @@
-// ReadPalette FE API 연동 명세 v0.3 (BE develop efd2637)의 응답 타입. JSON은 snake_case 그대로 쓴다.
+// ReadPalette FE API 연동 명세 v0.3 + BE develop 6570bc4(독서 형태 #44, 별점·감상 #45)의 응답 타입. JSON은 snake_case 그대로 쓴다.
+// 9~13장 확장 제안 타입도 미리 두지만, 화면은 features.ts 에서 켠 것만 부른다.
 
 export type ReadingStatus = "WANT_TO_READ" | "READING" | "COMPLETED";
 
@@ -10,6 +11,21 @@ export const STATUS_LABEL: Record<ReadingStatus, string> = {
 };
 
 export const STATUS_ORDER: ReadingStatus[] = ["READING", "WANT_TO_READ", "COMPLETED"];
+
+/** 사용자가 어떤 형태로 읽는지 (YES24 상품 유형과는 별개). null 은 미지정 */
+export type ReadingFormat = "PAPER" | "EBOOK" | "AUDIOBOOK";
+
+export const FORMAT_LABEL: Record<ReadingFormat, string> = {
+  PAPER: "종이책",
+  EBOOK: "전자책",
+  AUDIOBOOK: "오디오북",
+};
+
+export const FORMAT_ORDER: ReadingFormat[] = ["PAPER", "EBOOK", "AUDIOBOOK"];
+
+/** 화면에서 고르는 네 가지 (null = 미지정) */
+export const FORMAT_CHOICES: (ReadingFormat | null)[] = [...FORMAT_ORDER, null];
+export const formatLabel = (f: ReadingFormat | null) => (f ? FORMAT_LABEL[f] : "미지정");
 
 export interface User {
   id: number;
@@ -72,6 +88,7 @@ export interface LibraryItem {
   id: number;
   yes24_item_id: number;
   status: ReadingStatus;
+  reading_format: ReadingFormat | null;
   current_page: number;
   total_pages: number | null;
   progress_percent: number | null;
@@ -116,18 +133,76 @@ export interface YearlyStats {
   monthly_counts: { month: number; count: number }[];
 }
 
+/** 분야·태그 한 줄. rated_count·avg_rating·score 는 확장 제안(합의 전)이라 없을 수 있다. null 을 0으로 바꾸지 않는다 */
+export interface PreferenceGroup {
+  name: string;
+  count: number;
+  percentage: number;
+  rated_count?: number;
+  avg_rating?: number | null;
+  /** 취향 점수 0~100 (확률 아님). percentage 와 다른 지표 */
+  score?: number | null;
+}
+
 export interface Preferences {
   completed_count: number;
   tag_assignment_count: number;
   partial: boolean;
-  categories: { name: string; count: number; percentage: number }[];
-  tags: { id: number; name: string; count: number; percentage: number }[];
+  rated_count?: number;
+  categories: PreferenceGroup[];
+  tags: (PreferenceGroup & { id: number })[];
+}
+
+export interface RecommendationItem {
+  book: BookSummary;
+  reason: string;
+  reasons?: string[];
+  score?: number | null;
 }
 
 export interface Recommendations {
   strategy: "PREFERENCE" | "POPULAR";
   partial: boolean;
-  items: { book: BookSummary; reason: string }[];
+  items: RecommendationItem[];
+}
+
+/* ---- 아래는 명세 9~11장 확장 제안. features.ts 에서 켜기 전에는 부르지 않는다 ---- */
+
+/** GET·PUT /goals/yearly. 목표를 안 정했으면 target_count·achievement_percent 가 null */
+export interface YearlyGoal {
+  year: number;
+  target_count: number | null;
+  completed_count: number;
+  achievement_percent: number | null;
+}
+
+/** GET /statistics/summary */
+export interface LibraryStatsSummary {
+  status_counts: Record<ReadingStatus, number>;
+  rated_count: number;
+  avg_rating: number | null;
+}
+
+/** GET /statistics/activity. pages_last_14 는 오늘 포함 14일, 오름차순 */
+export interface ReadingActivity {
+  timezone: string;
+  as_of: string;
+  today_pages: number;
+  today_logged: boolean;
+  total_pages_read: number;
+  streak: number;
+  longest_streak: number;
+  pages_last_14: { date: string; pages: number }[];
+}
+
+/** /library/{id}/notes 인상 깊은 문장 */
+export interface ReadingNote {
+  id: number;
+  library_item_id: number;
+  text: string;
+  page: number | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ApiErrorBody {

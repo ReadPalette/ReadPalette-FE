@@ -474,6 +474,7 @@ details.foot-note summary { cursor: pointer; font: 13px var(--mono); color: var(
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); background: var(--sheet); font: 13px var(--mono); }
 .chip[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.chip:disabled { opacity: .4; cursor: not-allowed; }
 .tag-form { display: flex; gap: 8px; }
 .tag-form input { flex: 1; min-width: 0; }
 .status-label { display: inline-block; padding: 1px 8px; font: 12px var(--mono); border: 1px solid var(--ink); }

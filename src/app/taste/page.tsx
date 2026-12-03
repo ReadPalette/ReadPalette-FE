@@ -7,6 +7,7 @@ import { FEATURES } from "@/lib/features";
 import { useUser } from "@/lib/auth";
 import { josa, pad2, shortCategory } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
+import type { PreferenceGroup } from "@/lib/types";
 
 /**
  * 취향 리포트
@@ -57,6 +58,9 @@ function TasteReport() {
     );
   }
 
+  // 확장 제안: 별점 준 완독이 3권 미만이면 점수 대신 안내 (rated_count 가 없으면 아직 확장 전)
+  const scoreOn = FEATURES.tasteScore && prefs.rated_count != null;
+  const fewRatings = scoreOn && (prefs.rated_count ?? 0) < 3;
   const top = prefs.categories[0];
   const topName = shortCategory(top?.name ?? null) ?? "책";
   const topTag = prefs.tags[0];
@@ -91,10 +95,11 @@ function TasteReport() {
                 <span className="r">{pad2(i + 1)}</span>
                 <b>{shortCategory(c.name) ?? c.name}</b>
                 <div className="track thick"><span style={{ width: `${c.percentage}%` }} /></div>
-                <span className="v">{c.percentage}%</span>
+                <span className="v">{c.percentage}%{scoreOn && !fewRatings ? <Score g={c} /> : null}</span>
               </li>
             ))}
           </ol>
+          {fewRatings ? <p className="small muted" style={{ marginTop: 10 }}>별점 준 완독이 3권을 넘으면 취향 점수도 보여 드려요.</p> : null}
         </section>
         <section className="sec" aria-labelledby="t2">
           <div className="sec-h"><span className="num">02</span><h2 id="t2">자주 붙인 태그</h2></div>
@@ -105,7 +110,7 @@ function TasteReport() {
                   <span className="r">{pad2(i + 1)}</span>
                   <b>#{t.name}</b>
                   <div className="track thick"><span style={{ width: `${t.percentage}%` }} /></div>
-                  <span className="v">{t.percentage}%</span>
+                  <span className="v">{t.percentage}%{scoreOn && !fewRatings ? <Score g={t} /> : null}</span>
                 </li>
               ))}
             </ol>
@@ -128,5 +133,15 @@ function TasteReport() {
       </div>
       <div className="cta"><p>이 취향으로 고른 책</p><Link className="btn ink" href="/picks">추천 보기</Link></div>
     </>
+  );
+}
+
+/** 취향 점수(확률 아님). 평가가 없는 분야는 null → 0점이 아니라 '평가 없음' */
+function Score({ g }: { g: PreferenceGroup }) {
+  if (g.score === undefined) return null;
+  return (
+    <small className="muted" style={{ display: "block", fontWeight: 400 }}>
+      {g.score == null ? "평가 없음" : `점수 ${g.score}${g.avg_rating != null ? ` · ★${g.avg_rating}` : ""}`}
+    </small>
   );
 }

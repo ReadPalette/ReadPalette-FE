@@ -8,8 +8,8 @@ import { api, ApiError, errorText } from "@/lib/api";
 import { isEbook, pad2, shortCategory, year } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { useLoad } from "@/lib/useLoad";
-import type { BookSummary, PageList, ReadingStatus } from "@/lib/types";
-import { STATUS_LABEL } from "@/lib/types";
+import type { BookSummary, PageList, ReadingFormat, ReadingStatus } from "@/lib/types";
+import { FORMAT_CHOICES, formatLabel, STATUS_LABEL } from "@/lib/types";
 
 /**
  * 책 찾기
@@ -36,14 +36,12 @@ export default function SearchPage() {
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState<unknown>(null);
 
-  // 지금 보고 있는 목록의 이름표. 늦게 도착한 이전 검색의 '더 보기' 응답은 버린다.
-  const listKey = `${q}|${cat}`;
-  const listKeyRef = useRef(listKey);
-  useEffect(() => {
-    listKeyRef.current = listKey;
-  }, [listKey]);
+  // 목록 세대 번호: 새 검색·분야를 고를 때마다 1씩 오른다.
+  // 늦게 온 이전 '더 보기' 응답은 번호가 달라 버려진다 (A → B → 다시 A 로 와도 섞이지 않음).
+  const gen = useRef(0);
 
   function reset(nextQ: string, nextCat = cat) {
+    gen.current += 1;
     setPages([]);
     setSelId(null);
     setMoreError(null);
@@ -54,16 +52,16 @@ export default function SearchPage() {
 
   async function more() {
     if (!last || moreBusy) return;
-    const key = listKey;
+    const my = gen.current;
     setMoreBusy(true);
     setMoreError(null);
     try {
       const next = await (q ? api.searchBooks(q, last.page + 1) : api.bestsellers(cat, last.page + 1));
-      if (listKeyRef.current === key) setPages((p) => [...p, next]);
+      if (gen.current === my) setPages((p) => [...p, next]);
     } catch (err) {
-      if (listKeyRef.current === key) setMoreError(err);
+      if (gen.current === my) setMoreError(err);
     } finally {
-      if (listKeyRef.current === key) setMoreBusy(false);
+      if (gen.current === my) setMoreBusy(false);
     }
   }
 
@@ -84,7 +82,7 @@ export default function SearchPage() {
         <p className="small muted">
           {q ? (
             <>
-              ‘{q}’ 검색 결과 {total.toLocaleString()}권 ·{" "}
+              ‘{q}’ {first.state === "ok" ? `검색 결과 ${total.toLocaleString()}권` : "찾는 중"} ·{" "}
               <button type="button" className="link" onClick={() => { setInput(""); reset(""); }}>
                 베스트셀러로 돌아가기
               </button>
@@ -154,6 +152,7 @@ export default function SearchPage() {
 function BookPanel({ book }: { book: BookSummary | null }) {
   const toast = useToast();
   const [status, setStatus] = useState<ReadingStatus>("WANT_TO_READ");
+  const [format, setFormat] = useState<ReadingFormat | null>(null);
   const [added, setAdded] = useState<ReadingStatus | "EXISTS" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -179,7 +178,7 @@ function BookPanel({ book }: { book: BookSummary | null }) {
     setBusy(true);
     setError(null);
     try {
-      await api.library.create(book.yes24_item_id, status);
+      await api.library.create(book.yes24_item_id, status, format);
       setAdded(status);
       toast(`‘${STATUS_LABEL[status]}’에 담았어요`);
     } catch (err) {
@@ -233,6 +232,17 @@ function BookPanel({ book }: { book: BookSummary | null }) {
                 <label key={s}>
                   <input type="radio" name="status" value={s} checked={status === s} onChange={() => setStatus(s)} />
                   <span>{STATUS_LABEL[s]}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="radios">
+            <legend>읽는 형태</legend>
+            <div className="opts">
+              {FORMAT_CHOICES.map((f) => (
+                <label key={f ?? "none"}>
+                  <input type="radio" name="format" value={f ?? ""} checked={format === f} onChange={() => setFormat(f)} />
+                  <span>{formatLabel(f)}</span>
                 </label>
               ))}
             </div>
