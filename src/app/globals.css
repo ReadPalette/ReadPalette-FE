@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+/*
+ * Dogear v3 디자인 토큰 — Tailwind 유틸리티로도 쓸 수 있게 @theme 에 올린다.
+ * 예) bg-paper text-ink border-line bg-cloth font-serif
+ * 규칙: 모서리 0 · 그림자 없음 · 초록(cloth)은 한 화면에 한 곳 · 형광펜(lime)은 접힌 모서리와 밑줄에만
+ * 화면별 스타일은 dogear.css 에 있다.
+ */
+@theme {
+  --color-paper: #faf8f3;
+  --color-paper-2: #f1ede3;
+  --color-sheet: #ffffff;
+  --color-line: #e3dfd5;
+  --color-ink: #111214;
+  --color-ink-2: #3a3d44;
+  --color-muted: #5e616b;
+  --color-cloth: #1f3b2d;
+  --color-cloth-line: #3e5c4c;
+  --color-cloth-muted: #bfd0c5;
+  --color-lime: #ddf247;
+  --color-error: #a1291f;
+
+  --font-serif: var(--nf-serif), "Noto Serif KR", serif;
+  --font-sans: var(--nf-sans), "IBM Plex Sans KR", system-ui, "Malgun Gothic", sans-serif;
+  --font-mono: var(--nf-mono), "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
