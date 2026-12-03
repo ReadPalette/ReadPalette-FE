@@ -1,4 +1,4 @@
-/* Dogear — 독서 기록 → 취향 분석 → 맞춤 추천 (vanilla JS SPA · v2 편집 지면 디자인) */
+/* Dogear — 독서 기록 → 취향 분석 → 맞춤 추천 (vanilla JS SPA · v3 브랜드와 디자인 시스템) */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const view = $("#view");
@@ -7,7 +7,8 @@ const STATUS = { want: "읽을 예정", reading: "읽는 중", done: "다 읽음
 const ORDER = ["reading", "want", "done"];
 const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const TITLES = { home: "홈", search: "책 찾기", library: "내 서재", taste: "취향", picks: "추천", login: "로그인" };
-const COVERS = ["#2E5A6B", "#6B4E9B", "#8A6D3B", "#C2557A", "#4A4F5A", "#5E4B3C", "#3A6B4E", "#C98A2B", "#3A3F4B", "#7A3B3B"];
+// 책등 팔레트 — 표지와 장르 데이터에만 쓴다 (버튼·상태에는 쓰지 않음)
+const COVERS = ["#2E5A6B", "#6B4E9B", "#8A6D3B", "#A8485F", "#4A4F5A", "#5E4B3C", "#3A6B4E", "#B7832F"];
 const SESSION_KEY = "dogear-session";
 
 const state = {
@@ -62,7 +63,12 @@ function pp(word, withBatchim, without) {
 const pad2 = n => String(n).padStart(2, "0");
 const md = s => { const [, m, d] = String(s).split("-"); return `${+m}월 ${+d}일`; };
 const tone = id => COVERS[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % COVERS.length];
-const coverEl = (b, w, h) => `<span class="cover" style="--c:${tone(b.goods_id)};width:${w}px;height:${h}px" aria-hidden="true"></span>`;
+/** 책등 커버: 크기에 맞춰 제목(큰 커버는 저자까지)을 적는다 */
+const coverEl = (b, w, h) => {
+  const f = Math.max(7, Math.round(w / 6.2)), cp = Math.max(4, Math.round(w / 11));
+  return `<span class="cover" style="--c:${tone(b.goods_id)};--cf:${f}px;--cp:${cp}px;width:${w}px;height:${h}px" aria-hidden="true">
+    <b>${esc(b.title)}</b>${w >= 100 && b.author ? `<i>${esc(b.author)}</i>` : ""}</span>`;
+};
 const starsTxt = r => `<span class="stars-txt" aria-label="별점 ${r}점">${"★".repeat(r)}<span class="off">${"★".repeat(5 - r)}</span></span>`;
 const LOGO = s => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2h11l5 5v15H4z" fill="#111214"/><path d="M15 2v5h5z" fill="#DDF247"/></svg>`;
 const sourceLabel = b => `${esc(b.genre)} · ${b.is_new ? "신간" : b.bestseller_rank ? `베스트셀러 ${b.bestseller_rank}위` : "YES24"}`;
@@ -218,7 +224,7 @@ async function home() {
       <section class="sec" aria-labelledby="h-pick"><div class="sec-h"><span class="num">03</span><h2 id="h-pick">다음 한 권</h2></div>
         <div id="pick-body">${pickSection(pick)}</div></section>
     </div>
-    ${goalBlock(stats, now, dayN)}`;
+    ${goalBlock(stats, now, dayN, records)}`;
 
   view.onclick = safe(async e => {
     const b = e.target.closest("button"); if (!b) return;
@@ -322,7 +328,7 @@ function pickSection(pick) {
   </div>`;
 }
 
-function goalBlock(stats, now, dayN) {
+function goalBlock(stats, now, dayN, records) {
   const goal = stats.yearly_goal, done = stats.finished_this_year, y = now.getFullYear();
   const yearDays = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365;
   let msg;
@@ -330,14 +336,44 @@ function goalBlock(stats, now, dayN) {
   else if (!done) msg = "첫 권을 다 읽으면 언제쯤 채울지 알려 드려요";
   else {
     const pace = done / dayN, end = new Date(now.getTime() + Math.ceil((goal - done) / pace) * 864e5);
-    msg = end.getFullYear() === y ? `이 속도면 ${end.getMonth() + 1}월 ${end.getDate()}일에 채워요` : `이 속도면 올해 ${Math.round(pace * yearDays)}권쯤 읽어요`;
+    msg = end.getFullYear() === y ? `이 속도면 ${end.getMonth() + 1}월 ${end.getDate()}일에 다 채워요` : `이 속도면 올해 ${Math.round(pace * yearDays)}권쯤 읽어요`;
   }
-  const ticks = Array.from({ length: goal }, (_, i) => `<i class="${i < done ? "on" : ""}"></i>`).join("");
-  return `<section class="goal" aria-label="올해 목표">
-    <div><p class="kicker">올해 목표</p>
-      <p style="font:700 20px/1.5 var(--serif)">${goal}권 중 ${Math.min(done, goal)}권 · <span style="font-weight:500">${msg}</span></p></div>
-    <div id="goal-edit"><button type="button" class="link" data-goal-edit>목표 바꾸기</button></div>
-    <div class="ticks ${goal > 40 ? "dense" : ""}" aria-hidden="true">${ticks}</div>
+  // 올해의 책장: 다 읽은 칸은 그 책의 책등 색, 빈 칸은 번호가 적힌 점선 (Oku 목표 패턴)
+  const finished = records.filter(r => r.status === "done" && String(r.finished_at || "").startsWith(String(y)))
+    .sort((a, b) => String(a.finished_at).localeCompare(String(b.finished_at)));
+  const dense = goal > 48;
+  const slots = Array.from({ length: Math.max(goal, done) }, (_, i) => {
+    if (i < done) {
+      const r = finished[i], c = r ? tone(r.book.goods_id) : COVERS[i % COVERS.length];
+      return `<li class="slot on" style="--c:${c}">${r && !dense ? `<b>${esc(r.book.title)}</b>` : ""}</li>`;
+    }
+    return `<li class="slot">${dense ? "" : i + 1}</li>`;
+  }).join("");
+  // 최근 7일 기록 칸 (Apple Books 연속 기록 패턴)
+  const last7 = stats.pages_last_14.slice(-7);
+  const days = last7.map((d, i) => {
+    const dt = new Date(now.getTime() - (6 - i) * 864e5), today = i === 6;
+    return `<li class="${d.pages ? "on" : ""} ${today ? "today" : ""}"><i></i><span>${today ? "오늘" : DAYS[dt.getDay()]}</span></li>`;
+  }).join("");
+  const loggedToday = last7.at(-1).pages > 0;
+  const streakText = stats.streak
+    ? `${stats.streak}일째 이어 읽는 중 · ${loggedToday ? "오늘 기록함" : `오늘 기록하면 ${stats.streak + 1}일째`}`
+    : "오늘 첫 쪽을 기록해 보세요";
+  return `<section class="goal" aria-labelledby="h-goal">
+    <div class="goal-main">
+      <div class="sec-h"><span class="num">04</span><h2 id="h-goal">올해의 책장</h2>
+        <span class="aside lbl">${goal}권 중 ${Math.min(done, goal)}권</span></div>
+      <ol class="shelf-slots ${dense ? "dense" : ""}" aria-label="올해 목표 ${goal}권 중 ${done}권 읽음">${slots}</ol>
+    </div>
+    <aside class="goal-side">
+      <p class="goal-msg">${msg}</p>
+      <div id="goal-edit"><button type="button" class="link" data-goal-edit>목표 바꾸기</button></div>
+      <div class="streak">
+        <p class="kicker">최근 7일</p>
+        <ol class="days" aria-label="최근 7일 동안 기록한 날">${days}</ol>
+        <p class="small">${streakText}</p>
+      </div>
+    </aside>
   </section>`;
 }
 
@@ -654,6 +690,7 @@ async function taste() {
   const m = stats.monthly_finished, peakN = Math.max(...m), peakI = peakN ? m.indexOf(peakN) : -1;
 
   view.innerHTML = `
+    <section class="band" aria-label="리포트 요약">
     <div class="head"><div><p class="kicker">취향 리포트 · ${stats.year}년 · 별점 ${prefs.rated_count}개 기준</p>
       <h1 class="h1"><mark>${esc(top.name)}</mark>${pp(top.name, "을", "를")} 가장 아끼는 독자</h1>
       <p class="stand">${esc(me.nickname)}님은 ${esc(top.name)} 책에 평균 ★${top.avg_rating}를 주셨어요.${topTag ? ` 별점이 높은 책에는 ‘#${esc(topTag.name)}’ 태그가 자주 붙어 있어요.` : ""}${low ? ` ${esc(low.name)}${pp(low.name, "은", "는")} 아직 잘 맞지 않았어요.` : ""}</p></div></div>
@@ -663,6 +700,7 @@ async function taste() {
       <div><dt>가장 많이 읽은 달</dt><dd>${peakI >= 0 ? `${peakI + 1}월` : "—"}</dd></div>
       <div><dt>대표 태그</dt><dd>${topTag ? "#" + esc(topTag.name) : "—"}</dd></div>
     </dl>
+    </section>
     <div class="article">
       <section class="sec" aria-labelledby="t1"><div class="sec-h"><span class="num">§1</span><h2 id="t1">자주 붙인 태그</h2></div>
         ${prefs.tags.length ? `<ol class="rank">${prefs.tags.slice(0, 6).map((x, i) => rankRow(x, i, x.rated ? Math.round(x.score) : "—", x.score)).join("")}</ol>
