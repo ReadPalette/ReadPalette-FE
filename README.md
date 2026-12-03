@@ -1,6 +1,6 @@
 # ReadPalette-FE
 
-서비스 이름 **Dogear** · Next.js 16 (App Router) + TypeScript + Tailwind CSS 4.
+서비스 이름 **ReadPalette** · Next.js 16 (App Router) + TypeScript + Tailwind CSS 4.
 
 도서 데이터는 백엔드 API(ReadPalette-BE)를 통해 조회합니다. 종이색·잉크색·딥 그린(cloth) 기반 반응형 UI를 사용합니다.
 
@@ -47,9 +47,9 @@ npm run dev                  # http://localhost:3000
 - **연결됨 (14개):** 인증, 내 정보, 도서 통합 검색(종이책·전자책)·분류·베스트셀러·상세, 서재 추가·목록·상세·상태 변경·삭제, 누적 쪽수 정정, 오늘 읽은 쪽수(`POST /library/{id}/sessions`)
 - **예정:** 별점·감상, 태그, 통계, 추천 (그 밖에 독서 형태·메모·연간 목표는 확장 제안)
 
-예정 기능은 `src/lib/features.ts` 의 상태표로 관리합니다. 값이 `false` 면 API를 부르지 않고 화면에 '준비 중'을 보여 주고, BE에 병합되면 `true` 로 바꾸면 됩니다. 404·405 응답만 보고 "없는 API"라고 짐작하지 않습니다 (없는 기록도 404이기 때문).
+예정 기능은 `src/lib/features.ts` 의 상태표로 관리합니다. 값이 `false` 면 API를 부르지 않고 화면에 '준비 중'만 짧게 보여 주고(API 경로는 화면에 적지 않음), BE에 병합되면 `true` 로 바꾸면 됩니다. 404·405 응답만 보고 "없는 API"라고 짐작하지 않습니다 (없는 기록도 404이기 때문).
 - 별점·감상 저장, 태그 → '준비 중' 안내, 저장 버튼 잠금
-- 취향 화면 → 통계 API 대기 안내
+- 취향 화면 → 열리면 볼 수 있는 항목만 안내
 - 추천 화면·홈 '다음 한 권' → 내 서재에 없는 국내도서 베스트셀러로 대신 보여 줌 (맞춤 추천이 아니라고 안내)
 
 '오늘 읽은 쪽수'는 기록마다 `request_id`(UUID)를 만들고, 연결이 끊기거나 서버 오류로 다시 보낼 때는 같은 값을 써서 두 번 더해지지 않게 합니다.
@@ -63,7 +63,7 @@ npm run dev                  # http://localhost:3000
 src/
   app/          화면 (login, page=홈, search, library, taste, picks)
     globals.css   Tailwind + 디자인 토큰(@theme)
-    dogear.css    화면 공통 스타일
+    app.css       화면 공통 스타일
   components/   AppShell(머리글·로그인 확인), Cover(책 표지), HalfStars(0.5점 별점), Notice(오류·준비 중)
   lib/          api.ts(요청·오류), auth.tsx(로그인 상태), types.ts(명세 타입), format.ts, toast.tsx, useLoad.ts
 ```

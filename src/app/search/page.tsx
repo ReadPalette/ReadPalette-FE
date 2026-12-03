@@ -78,7 +78,7 @@ export default function SearchPage() {
   return (
     <>
       <form className="qbar" role="search" onSubmit={submit}>
-        <p className="kicker">책 찾기 · 도서 정보 YES24</p>
+        <p className="kicker">책 찾기</p>
         <label className="sr" htmlFor="q">제목, 작가, 키워드</label>
         <input id="q" value={input} onChange={(e) => setInput(e.target.value)} placeholder="제목, 작가, 키워드" maxLength={100} autoComplete="off" />
         <p className="small muted">
@@ -90,14 +90,14 @@ export default function SearchPage() {
               </button>
             </>
           ) : (
-            <>검색어 없이 둘러보면 {catName} 베스트셀러를 보여 드려요</>
+            <>{catName} 베스트셀러</>
           )}
         </p>
       </form>
 
       <div className="search-grid">
         <aside className="facets" aria-label="베스트셀러 분야">
-          <p className="lbl" style={{ padding: "0 2px 8px" }}>베스트셀러 분야</p>
+          <p className="lbl" style={{ padding: "0 2px 8px" }}>분야</p>
           {cats.state === "error" ? <ErrorNotice error={cats.error} /> : null}
           {catItems.slice(0, 14).map((c) => (
             <button
@@ -167,7 +167,7 @@ function BookPanel({ book }: { book: BookSummary | null }) {
     return (
       <aside className="detail" aria-label="책 정보">
         <p className="lbl">책 정보</p>
-        <p className="tagline">목록에서 책을 고르면 소개와 서재 담기가 여기에 보여요.</p>
+        <p className="tagline">책을 고르면 여기에 보여요.</p>
       </aside>
     );
   }
@@ -227,7 +227,7 @@ function BookPanel({ book }: { book: BookSummary | null }) {
       ) : (
         <form onSubmit={add}>
           <fieldset className="radios">
-            <legend>서재에 어떻게 담을까요?</legend>
+            <legend>담을 상태</legend>
             <div className="opts">
               {(["WANT_TO_READ", "READING", "COMPLETED"] as ReadingStatus[]).map((s) => (
                 <label key={s}>

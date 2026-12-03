@@ -1,4 +1,4 @@
-/* Dogear v3 화면 스타일 (prototype/app.css 에서 옮김). 토큰 값은 globals.css 의 @theme 와 같다. */
+/* ReadPalette 화면 스타일 (v3 시안의 prototype/app.css 에서 옮김). 토큰 값은 globals.css 의 @theme 와 같다. */
 :root {
   --bg: #FAF8F3;        /* Paper */
   --soft: #F1EDE3;      /* Paper 2 */
@@ -131,6 +131,7 @@ input.line::placeholder, textarea.line::placeholder { color: var(--muted); }
 .cover i { font: normal 400 calc(var(--cf, 9px) * .62)/1.3 var(--mono); opacity: .8; }
 
 .track { height: 2px; background: var(--line); }
+.track.thick { height: 8px; }
 .track > span { display: block; height: 100%; background: var(--ink); }
 
 .notice {
@@ -161,16 +162,17 @@ input.line::placeholder, textarea.line::placeholder { color: var(--muted); }
 .sec-h .aside { margin-left: auto; }
 
 /* ---------- 홈 ---------- */
-.issue {
-  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px;
-  padding: 14px 0; border-bottom: 1px solid var(--line); font: 13px var(--mono); color: var(--ink2);
-}
+.issue { padding: 14px 0; border-bottom: 1px solid var(--line); font: 13px var(--mono); color: var(--ink2); }
 .lead { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; padding: 48px 0 56px; align-items: end; }
 .lead .h1 { font-size: 48px; }
-.week { border-left: 1px solid var(--ink); padding-left: 24px; display: flex; flex-direction: column; gap: 14px; }
-.week .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.week .cols p { font-size: 14px; line-height: 1.6; }
-.week .cols b { display: block; font: 12px var(--mono); margin-bottom: 4px; }
+.week { border-left: 1px solid var(--ink); padding-left: 24px; }
+/* 서재 한눈에: 올해 완독을 가장 크게, 나머지는 한 줄 아래 작게 */
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+.stats .key { grid-column: 1 / -1; }
+.stats dt { font: 12px var(--mono); color: var(--muted); }
+.stats dd { font: 700 28px/1.2 var(--serif); margin-top: 2px; }
+.stats .key dd { font-size: 56px; line-height: 1.1; }
+.stats dd small { font: 500 14px var(--sans); margin-left: 4px; color: var(--ink2); }
 .home-grid { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 40px; }
 
 .now { display: flex; gap: 20px; align-items: flex-start; padding-right: 28px; }
@@ -179,6 +181,8 @@ input.line::placeholder, textarea.line::placeholder { color: var(--muted); }
 .switcher { display: flex; flex-wrap: wrap; gap: 6px; }
 .switcher button { border: 1px solid var(--line); background: var(--bg); padding: 6px 10px; font-size: 13px; }
 .switcher button[aria-pressed="true"] { border-color: var(--ink); font-weight: 700; }
+.pct-line { display: flex; align-items: baseline; gap: 10px; margin-top: 4px; }
+.pct-line b { font: 700 36px/1 var(--serif); letter-spacing: -.02em; }
 .log-form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .log-form label { font-size: 13px; font-weight: 700; }
 .log-form .row { display: flex; gap: 10px; }
@@ -208,7 +212,9 @@ input.line::placeholder, textarea.line::placeholder { color: var(--muted); }
 .shelf-slots.dense { grid-template-columns: repeat(auto-fill, minmax(14px, 1fr)); gap: 3px; }
 .shelf-slots.dense .slot { padding: 0; }
 .goal-side { border-top: 2px solid var(--ink); padding-top: 14px; display: flex; flex-direction: column; gap: 12px; }
-.goal-msg { font: 700 20px/1.5 var(--serif); }
+.goal-count { font: 15px var(--sans); color: var(--ink2); }
+.goal-count b { font: 700 56px/1 var(--serif); color: var(--ink); letter-spacing: -.02em; margin-right: 4px; }
+.goal-msg { font: 500 16px/1.5 var(--sans); }
 .streak { margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .days li { display: flex; flex-direction: column; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--muted); }
@@ -346,7 +352,8 @@ details.quotes li span { font: 12px var(--mono); color: var(--muted); margin-lef
 .months div { position: relative; background: var(--line); min-height: 2px; }
 .months div.has { background: var(--ink2); }
 .months div.peak { background: var(--cloth); }
-.months div.peak span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 11px var(--mono); padding-bottom: 4px; }
+.months div span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 12px var(--mono); color: var(--ink2); padding-bottom: 4px; }
+.months div.peak span { font: 700 16px var(--serif); color: var(--cloth); }
 .months-l { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; font: 11px var(--mono); color: var(--muted); text-align: center; padding-top: 6px; }
 details.foot-note { border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px; color: var(--ink2); }
 details.foot-note summary { cursor: pointer; font: 13px var(--mono); color: var(--ink); min-height: 32px; }
@@ -364,7 +371,6 @@ details.foot-note summary { cursor: pointer; font: 13px var(--mono); color: var(
 .picks .reason { font-size: 16px; line-height: 1.7; }
 .picks .side { flex: 1 1 180px; display: flex; flex-direction: column; gap: 8px; }
 .picks .side a { text-align: center; padding: 12px 0; font-size: 14px; color: var(--ink2); }
-.disclaimer { margin-top: 28px; max-width: 760px; font-size: 13px; line-height: 1.75; color: var(--muted); }
 
 /* ---------- 로그인 ---------- */
 .login { min-height: 100vh; display: flex; flex-wrap: wrap; }
@@ -382,13 +388,6 @@ details.foot-note summary { cursor: pointer; font: 13px var(--mono); color: var(
 .login .demo:hover { background: var(--soft); }
 .login .demo span { font: 400 12px var(--mono); color: var(--muted); }
 .login .brand-side { flex: 1 1 520px; min-width: 0; background: var(--cloth); color: #fff; padding: 48px 56px; display: flex; flex-direction: column; justify-content: center; gap: 40px; }
-.login .sheet {
-  position: relative; align-self: center; width: 100%; max-width: 420px; background: #fff; color: var(--ink);
-  padding: 40px 36px 32px; clip-path: polygon(0 0, calc(100% - 56px) 0, 100% 56px, 100% 100%, 0 100%);
-  display: flex; flex-direction: column; gap: 18px;
-}
-.login .sheet::after { content: ""; position: absolute; top: 0; right: 0; width: 56px; height: 56px; background: var(--hl); clip-path: polygon(0 0, 100% 100%, 0 100%); }
-.login .sheet blockquote { margin: 0; font: 500 24px/1.65 var(--serif); }
 .login .steps { max-width: 460px; align-self: center; display: flex; flex-direction: column; gap: 16px; width: 100%; }
 .login .steps p { font: 500 28px/1.45 var(--serif); }
 .login .steps li { display: flex; gap: 16px; padding: 10px 0; border-top: 1px solid var(--cloth-line); font-size: 15px; }
@@ -449,8 +448,9 @@ details.foot-note summary { cursor: pointer; font: 13px var(--mono); color: var(
 .notice .box { background: var(--sheet); }
 .pending { position: relative; padding: 40px 32px 32px; margin-top: 32px; border: 1px dashed #C9C3B4; max-width: 640px; }
 .pending .fold-page { position: absolute; top: -1px; right: -1px; width: 40px; height: 40px; background: var(--hl); clip-path: polygon(0 0, 100% 100%, 0 100%); }
-.pending ul { display: flex; flex-direction: column; gap: 4px; color: var(--ink2); }
+.pending-list { display: flex; flex-direction: column; gap: 6px; list-style: "· " inside; color: var(--ink2); }
 .band .pending { border-color: var(--cloth-line); color: #fff; }
+.band .pending-list { color: var(--cloth-ink2); }
 .more { margin-top: 16px; }
 .result-row { display: grid; grid-template-columns: 32px auto minmax(0, 1fr); gap: 14px; align-items: start; }
 .detail .cover-row { display: flex; gap: 18px; align-items: flex-start; }

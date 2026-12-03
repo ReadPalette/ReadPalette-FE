@@ -7,7 +7,7 @@ import { ErrorNotice } from "@/components/Notice";
 import { api, ApiError, errorText } from "@/lib/api";
 import { useUser } from "@/lib/auth";
 import { isEbook, pad2, shortCategory, year } from "@/lib/format";
-import { loadPicks, type Pick } from "@/lib/picks";
+import { loadPicks, type Pick, type Picks } from "@/lib/picks";
 import { useToast } from "@/lib/toast";
 import { useLoad } from "@/lib/useLoad";
 
@@ -24,38 +24,33 @@ export default function PicksPage() {
     <>
       <div className="head">
         <div>
-          <p className="kicker">추천 · 서재에 없는 책 중에서</p>
+          <p className="kicker">추천</p>
           <h1 className="h1">{user.nickname}님 다음에 읽을 책</h1>
-          <p className="stand">
-            {data.state === "ok" && data.data.strategy === "PREFERENCE"
-              ? "완독한 책의 분야와 내가 붙인 태그로 찾았어요."
-              : "아직 취향을 알 만큼 기록이 없어서 많이 읽는 책부터 골랐어요."}
-          </p>
+          {data.state === "ok" ? <p className="stand">{strategyText(data.data)}</p> : null}
         </div>
-        <Link className="link" href="/taste">내 취향 리포트 보기</Link>
+        <Link className="link" href="/taste">취향 리포트</Link>
       </div>
-
-      {data.state === "ok" && data.data.fallback ? (
-        <p className="strategy" role="status">
-          <span className="box">준비 중</span>
-          추천 API(GET /api/v1/recommendations)가 생기기 전이라 내 서재에 없는 국내도서 베스트셀러를 대신 보여 드려요. 내 취향으로 고른 결과가 아니에요.
-        </p>
-      ) : null}
-      {data.state === "ok" && data.data.partial ? <p className="strategy">일부 후보를 불러오지 못해 받은 것만 보여 드려요.</p> : null}
+      {data.state === "ok" && data.data.partial ? <p className="strategy">일부 후보는 불러오지 못했어요.</p> : null}
 
       {data.state === "loading" ? <p className="loading">고르는 중이에요…</p> : null}
       {data.state === "error" ? <div style={{ paddingTop: 24 }}><ErrorNotice error={data.error} onRetry={reload} /></div> : null}
       {data.state === "ok" && !data.data.items.length ? (
-        <div className="empty"><h2>지금은 고를 책이 없어요</h2><p>서재에 책을 더 담거나 완독한 책에 태그를 붙여 보세요.</p></div>
+        <div className="empty"><h2>지금은 고를 책이 없어요</h2></div>
       ) : null}
       {data.state === "ok" ? (
         <ol className="picks">
           {data.data.items.map((p, i) => <PickRow key={p.book.yes24_item_id} pick={p} index={i} />)}
         </ol>
       ) : null}
-      <p className="disclaimer">추천은 단순 규칙으로 골라요. 도서 정보와 링크는 YES24에서 가져와요.</p>
     </>
   );
+}
+
+/** 어떻게 골랐는지 한 줄. 대신 보여 주는 목록이면 맞춤 추천이 아니라고 분명히 말한다 */
+function strategyText(p: Picks) {
+  if (p.fallback) return "맞춤 추천은 준비 중이에요. 지금은 서재에 없는 베스트셀러를 보여 드려요.";
+  if (p.strategy === "PREFERENCE") return "완독한 책의 분야와 태그로 골랐어요.";
+  return "기록이 쌓이면 취향에 맞춰 골라 드려요. 지금은 많이 읽는 책이에요.";
 }
 
 function PickRow({ pick, index }: { pick: Pick; index: number }) {

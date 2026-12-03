@@ -79,7 +79,7 @@ async function request<T>(
   try {
     res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw new ApiError(0, "NETWORK_ERROR", "서버에 연결하지 못했어요. 백엔드가 켜져 있는지 확인해 주세요.", [], endpoint);
+    throw new ApiError(0, "NETWORK_ERROR", "서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.", [], endpoint);
   }
 
   if (res.status === 204) return undefined as T;
@@ -95,7 +95,7 @@ async function request<T>(
     const err = (data as ApiErrorBody | null)?.error;
     const apiError = err
       ? new ApiError(res.status, err.code, err.message, err.details ?? [], endpoint)
-      : new ApiError(res.status, "NETWORK_ERROR", "서버에 연결하지 못했어요. 백엔드가 켜져 있는지 확인해 주세요.", [], endpoint);
+      : new ApiError(res.status, "NETWORK_ERROR", "서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.", [], endpoint);
     if (res.status === 401 && auth) {
       tokenStore.clear();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));

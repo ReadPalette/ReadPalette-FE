@@ -6,14 +6,13 @@ import { Cover, spineColor } from "@/components/Cover";
 import { ErrorNotice } from "@/components/Notice";
 import { api, ApiError, errorText } from "@/lib/api";
 import { useUser } from "@/lib/auth";
-import { josa, kstYear } from "@/lib/format";
+import { josa, kstDate, kstYear } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { loadPicks } from "@/lib/picks";
 import { useLoad } from "@/lib/useLoad";
 import type { LibraryItem } from "@/lib/types";
 
 const GOAL_KEY = "readpalette.yearlyGoal";
-const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
 /**
  * 홈
@@ -39,8 +38,7 @@ export default function HomePage() {
     return { reading, want, done: { total_count: done.total_count, thisYear: done.items.filter(thisYear) } };
   }, [version]);
 
-  const now = new Date();
-  const kst = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric" }).format(now);
+  const today = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", weekday: "long" }).format(new Date());
 
   if (data.state === "loading") return <p className="loading">서재를 펼치는 중이에요…</p>;
   if (data.state === "error") return <div style={{ paddingTop: 48 }}><ErrorNotice error={data.error} onRetry={reload} /></div>;
@@ -51,10 +49,7 @@ export default function HomePage() {
 
   return (
     <>
-      <p className="issue">
-        <span>{kst} {DAYS[now.getDay()]}요일</span>
-        <span>읽는 중 {reading.total_count}권 · 읽을 예정 {want.total_count}권 · 완독 {done.total_count}권</span>
-      </p>
+      <p className="issue">{today}</p>
       <div className="lead">
         <h1 className="h1">
           {cur?.book ? (
@@ -64,12 +59,11 @@ export default function HomePage() {
           )}
         </h1>
         <aside className="week" aria-label="서재 한눈에">
-          <p className="kicker">서재 한눈에</p>
-          <div className="cols">
-            <p><b>올해 완독</b>{finishedThisYear.length}권</p>
-            <p><b>담아 둔 책</b>{reading.total_count + want.total_count + done.total_count}권</p>
-          </div>
-          <Link className="link" href="/search" style={{ alignSelf: "flex-start" }}>책 찾으러 가기</Link>
+          <dl className="stats">
+            <div className="key"><dt>올해 완독</dt><dd>{finishedThisYear.length}<small>권</small></dd></div>
+            <div><dt>읽는 중</dt><dd>{reading.total_count}<small>권</small></dd></div>
+            <div><dt>읽을 예정</dt><dd>{want.total_count}<small>권</small></dd></div>
+          </dl>
         </aside>
       </div>
 
@@ -79,7 +73,7 @@ export default function HomePage() {
           <NowReading items={reading.items} onChanged={refresh} />
         </section>
         <section className="sec" aria-labelledby="h-want">
-          <div className="sec-h"><span className="num">02</span><h2 id="h-want">읽을 예정</h2><span className="aside lbl">{want.total_count}권</span></div>
+          <div className="sec-h"><span className="num">02</span><h2 id="h-want">읽을 예정</h2></div>
           <WantList items={want.items} onChanged={refresh} />
         </section>
         <section className="sec" aria-labelledby="h-pick">
@@ -106,8 +100,8 @@ function NowReading({ items, onChanged }: { items: LibraryItem[]; onChanged: () 
   if (!cur) {
     return (
       <div className="empty" style={{ padding: 0 }}>
-        <p>지금 읽는 책이 없어요. ‘읽을 예정’에서 한 권을 골라 시작해 보세요.</p>
-        <Link className="btn sm" href="/library">서재 보기</Link>
+        <p>읽는 중인 책이 없어요.</p>
+        <Link className="btn sm" href="/search">책 찾기</Link>
       </div>
     );
   }
@@ -156,10 +150,13 @@ function NowReading({ items, onChanged }: { items: LibraryItem[]; onChanged: () 
         <div className="body">
           <h3>{b?.title ?? `YES24 상품 ${cur.yes24_item_id}`}</h3>
           <p className="small muted">{[b?.author, cur.total_pages ? `${cur.total_pages}쪽` : null].filter(Boolean).join(" · ")}</p>
-          <div className="track" role="progressbar" aria-label="읽은 정도" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+          <p className="pct-line">
+            {cur.total_pages ? <b>{pct}%</b> : null}
+            <span className="mono small muted">{cur.total_pages ? `${cur.current_page} / ${cur.total_pages}쪽` : `${cur.current_page}쪽`}</span>
+          </p>
+          <div className="track thick" role="progressbar" aria-label="읽은 정도" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
             <span style={{ width: `${pct}%` }} />
           </div>
-          <p className="mono small">{cur.current_page}쪽{cur.total_pages ? ` / ${cur.total_pages}쪽 · ${pct}%` : ""}</p>
           <form className="log-form" onSubmit={log} noValidate>
             <label htmlFor="log-pages">오늘 읽은 쪽수</label>
             <div className="row">
@@ -177,7 +174,7 @@ function NowReading({ items, onChanged }: { items: LibraryItem[]; onChanged: () 
 function WantList({ items, onChanged }: { items: LibraryItem[]; onChanged: () => void }) {
   const toast = useToast();
   const [error, setError] = useState<unknown>(null);
-  if (!items.length) return <p className="tagline">책 찾기에서 읽고 싶은 책을 담아 두면 여기에 보여요.</p>;
+  if (!items.length) return <p className="tagline">읽을 예정인 책이 없어요.</p>;
 
   async function start(r: LibraryItem) {
     setError(null);
@@ -214,13 +211,13 @@ function NextPick({ onChanged }: { onChanged: () => void }) {
   const [added, setAdded] = useState<string | null>(null);
   const [pick] = useLoad(async () => {
     const r = await loadPicks(1);
-    return r.items[0] ? { ...r.items[0], fallback: r.fallback } : null;
+    return r.items[0] ?? null;
   }, []);
 
   if (pick.state === "loading") return <p className="small muted">고르는 중이에요…</p>;
   if (pick.state === "error") return <ErrorNotice error={pick.error} />;
-  if (!pick.data) return <p className="tagline">완독한 책이 생기면 다음 책을 골라 드려요.</p>;
-  const { book, reason, fallback } = pick.data;
+  if (!pick.data) return <p className="tagline">지금은 고를 책이 없어요.</p>;
+  const { book, reason } = pick.data;
 
   async function add() {
     try {
@@ -239,11 +236,10 @@ function NextPick({ onChanged }: { onChanged: () => void }) {
         <Cover book={book} w={56} h={80} />
         <div><h3>{book.title}</h3><p className="small muted">{book.author}</p></div>
       </div>
-      <p className="small"><span className="why">왜?</span>{reason}</p>
-      {fallback ? <p className="goal-note">추천 API가 준비되기 전이라 내 서재에 없는 베스트셀러에서 골랐어요.</p> : null}
+      <p className="small"><span className="why">고른 이유</span>{reason}</p>
       <div className="links" style={{ alignItems: "center" }}>
         {added ? <span className="small" role="status"><b>{added}</b></span> : <button type="button" className="btn sm" onClick={add}>읽을 예정에 담기</button>}
-        <Link className="link" href="/picks">추천 더 보기</Link>
+        <Link className="link" href="/picks">더 보기</Link>
       </div>
     </div>
   );
@@ -269,18 +265,18 @@ function YearShelf({ finished }: { finished: LibraryItem[] }) {
   const start = new Date(`${y}-01-01T00:00:00+09:00`).getTime();
   const dayN = Math.max(1, Math.ceil((now - start) / 864e5));
   let msg: string;
-  if (done >= goal) msg = `목표를 채웠어요. 올해 ${done}권째예요`;
-  else if (!done) msg = "첫 권을 완독하면 언제쯤 채울지 알려 드려요";
+  if (done >= goal) msg = "목표를 채웠어요";
+  else if (!done) msg = "첫 권을 완독하면 예상 날짜를 알려 드려요";
   else {
     const pace = done / dayN;
     const end = new Date(now + Math.ceil((goal - done) / pace) * 864e5);
-    msg = kstYear(end) === y ? `이 속도면 ${end.getMonth() + 1}월 ${end.getDate()}일에 다 채워요` : `이 속도면 올해 ${Math.round(pace * 365)}권쯤 읽어요`;
+    msg = kstYear(end) === y ? `이 속도면 ${kstDate(end.toISOString())}에 다 채워요` : `이 속도면 올해 ${Math.round(pace * 365)}권쯤 읽어요`;
   }
 
   return (
     <section className="goal" aria-labelledby="h-goal">
       <div className="goal-main">
-        <div className="sec-h"><span className="num">04</span><h2 id="h-goal">올해의 책장</h2><span className="aside lbl">{goal}권 중 {Math.min(done, goal)}권</span></div>
+        <div className="sec-h"><span className="num">04</span><h2 id="h-goal">올해의 책장</h2></div>
         <ol className={`shelf-slots ${dense ? "dense" : ""}`} aria-label={`올해 목표 ${goal}권 중 ${done}권 읽음`}>
           {Array.from({ length: Math.max(goal, done) }, (_, i) => {
             const r = ordered[i];
@@ -290,6 +286,7 @@ function YearShelf({ finished }: { finished: LibraryItem[] }) {
         </ol>
       </div>
       <aside className="goal-side">
+        <p className="goal-count"><b>{done}</b> / {goal}권</p>
         <p className="goal-msg">{msg}</p>
         {editing ? (
           <form className="goal-form" onSubmit={(e) => {
@@ -306,7 +303,7 @@ function YearShelf({ finished }: { finished: LibraryItem[] }) {
         ) : (
           <button type="button" className="link" style={{ alignSelf: "flex-start" }} onClick={() => setEditing(true)}>목표 바꾸기</button>
         )}
-        <p className="goal-note">목표 권수는 API에 항목이 없어서 이 브라우저에만 저장돼요.</p>
+        <p className="goal-note">목표는 이 기기에만 저장돼요.</p>
       </aside>
     </section>
   );

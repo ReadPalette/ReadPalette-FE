@@ -69,7 +69,7 @@ export default function LoginPage() {
       <section className="form-side">
         <p className="brand">
           <Logo size={26} />
-          Dogear
+          ReadPalette
         </p>
         <div className="center">
           <div className="inner">
@@ -108,25 +108,18 @@ export default function LoginPage() {
             </form>
           </div>
         </div>
-        <p className="mono small muted">도서 정보 출처 YES24</p>
+        <p className="mono small muted">도서 정보 YES24</p>
       </section>
-      <section className="brand-side" aria-label="Dogear 소개">
-        <figure className="sheet">
-          <p className="mono small muted">214쪽 · 접어 둔 페이지</p>
-          <blockquote>
-            <mark>우리는 모두 별의 먼지로 만들어졌다.</mark>
-          </blockquote>
-          <figcaption className="small muted">코스모스 · 칼 세이건 · ★★★★★</figcaption>
-        </figure>
+      <section className="brand-side" aria-label="ReadPalette 소개">
         <div className="steps">
           <p>
-            좋았던 페이지를 접어 두면,
+            읽은 책이 쌓이면
             <br />내 취향이 보여요
           </p>
           <ol>
             <li><span>01</span>책을 찾아 서재에 담고</li>
-            <li><span>02</span>별점·태그·감상을 남기면</li>
-            <li><span>03</span>취향을 읽고 다음 책을 골라 줘요</li>
+            <li><span>02</span>읽은 쪽수와 별점을 남기면</li>
+            <li><span>03</span>취향에 맞는 다음 책을 골라 줘요</li>
           </ol>
         </div>
       </section>
