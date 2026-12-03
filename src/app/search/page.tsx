@@ -24,7 +24,10 @@ export default function SearchPage() {
   const [selId, setSelId] = useState<number | null>(null);
 
   const [cats] = useLoad(() => api.categories(), []);
-  const [first, reload] = useLoad(() => (q ? api.searchBooks(q, 1) : api.bestsellers(cat, 1)), [q, cat]);
+  // 검색할 때마다 오르는 번호. 첫 페이지도 이 번호로 구분해서,
+  // A → B → 다시 A 로 와도 예전 A 결과를 잠깐 보여 주지 않고, 같은 검색어를 다시 찾으면 새로 불러온다
+  const [searchNo, setSearchNo] = useState(0);
+  const [first, reload] = useLoad(() => (q ? api.searchBooks(q, 1) : api.bestsellers(cat, 1)), [q, cat, searchNo]);
 
   const loaded = first.state === "ok" ? [first.data, ...pages] : [];
   // 검색 결과는 실시간이라 페이지 사이에 같은 책이 다시 올 수 있다 → 한 번만 보여 준다
@@ -36,12 +39,12 @@ export default function SearchPage() {
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState<unknown>(null);
 
-  // 목록 세대 번호: 새 검색·분야를 고를 때마다 1씩 오른다.
-  // 늦게 온 이전 '더 보기' 응답은 번호가 달라 버려진다 (A → B → 다시 A 로 와도 섞이지 않음).
+  // '더 보기'용 같은 번호(ref): 늦게 온 이전 '더 보기' 응답은 번호가 달라 버려진다
   const gen = useRef(0);
 
   function reset(nextQ: string, nextCat = cat) {
     gen.current += 1;
+    setSearchNo(gen.current);
     setPages([]);
     setSelId(null);
     setMoreError(null);

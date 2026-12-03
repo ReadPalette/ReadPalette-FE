@@ -11,14 +11,15 @@ import { josa, kstDate, kstYear } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { loadPicks } from "@/lib/picks";
 import { type Load, useLoad } from "@/lib/useLoad";
-import type { LibraryItem, YearlyGoal } from "@/lib/types";
+import type { LibraryItem, LibraryStatsSummary, ReadingStatus, YearlyGoal } from "@/lib/types";
 
 /**
  * 홈 — 영역마다 따로 불러와서, 한 곳이 실패해도 나머지는 보인다.
  * - 이어 읽기: GET /library?status=READING → 오늘 읽은 쪽수 POST /library/{id}/sessions
  * - 읽을 예정: GET /library?status=WANT_TO_READ → 읽기 시작 PATCH /library/{id}
  * - 다음 한 권: GET /recommendations (예정이라 지금은 서재에 없는 베스트셀러로 대신)
- * - 올해의 책장: GET /library?status=COMPLETED&sort=finished_desc 를 올해 완독이 끝날 때까지 페이지마다 불러온다
+ * - 권수: GET /statistics/summary (읽는 중·읽을 예정)
+ * - 올해의 책장: GET /library?status=COMPLETED&finished_year=올해&sort=finished_desc (KST 기준, 끝 페이지까지)
  * - 확장 제안(features.ts): 연간 목표 GET·PUT /goals/yearly, 독서 활동 GET /statistics/activity
  */
 export default function HomePage() {
@@ -28,13 +29,13 @@ export default function HomePage() {
 
   const [reading, reloadReading] = useLoad(() => api.library.all({ status: "READING", sort: "updated_desc" }), [], [version]);
   const [want, reloadWant] = useLoad(() => api.library.list({ status: "WANT_TO_READ", page_size: 3 }), [], [version]);
-  const [done, reloadDone] = useLoad(async () => {
-    const y = kstYear();
-    const thisYear = (it: LibraryItem) => !!it.finished_at && kstYear(it.finished_at) === y;
-    // 완독일 최신순이라, 한 페이지에 작년 책이 섞이면 그 뒤는 볼 필요가 없다
-    const r = await api.library.all({ status: "COMPLETED", sort: "finished_desc" }, (page) => page.items.every(thisYear));
-    return { items: r.items.filter(thisYear), complete: r.complete };
-  }, [], [version]);
+  const [summary] = useLoad(() => api.stats.summary(), [], [version]);
+  // 올해(KST) 완독만 서버가 걸러 준다. total_count 는 페이지 상한과 상관없이 정확한 권수
+  const [done, reloadDone] = useLoad(
+    () => api.library.all({ status: "COMPLETED", finished_year: kstYear(), sort: "finished_desc" }),
+    [],
+    [version],
+  );
 
   const today = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", weekday: "long" }).format(new Date());
   const cur = reading.state === "ok" ? reading.data.items[0] : undefined;
@@ -52,9 +53,9 @@ export default function HomePage() {
         </h1>
         <aside className="week" aria-label="서재 한눈에">
           <dl className="stats">
-            <div className="key"><dt>올해 완독</dt><dd><Count load={done} pick={(d) => d.items.length} more={(d) => !d.complete} /></dd></div>
-            <div><dt>읽는 중</dt><dd><Count load={reading} pick={(d) => d.total_count} /></dd></div>
-            <div><dt>읽을 예정</dt><dd><Count load={want} pick={(d) => d.total_count} /></dd></div>
+            <div className="key"><dt>올해 완독</dt><dd><Count load={done} pick={(d) => d.total_count} /></dd></div>
+            <div><dt>읽는 중</dt><dd><Count load={summary.state === "error" ? reading : summary} pick={countIn("READING")} /></dd></div>
+            <div><dt>읽을 예정</dt><dd><Count load={summary.state === "error" ? want : summary} pick={countIn("WANT_TO_READ")} /></dd></div>
           </dl>
           {FEATURES.activity ? <Activity version={version} /> : null}
         </aside>
@@ -83,6 +84,10 @@ export default function HomePage() {
     </>
   );
 }
+
+/** 요약(status_counts)이 있으면 거기서, 요약을 못 불러오면 목록의 total_count 로 대신 센다 */
+const countIn = (s: ReadingStatus) => (d: LibraryStatsSummary | { total_count: number }) =>
+  "status_counts" in d ? d.status_counts[s] : d.total_count;
 
 /** 숫자 하나. 못 불러오면 0 이 아니라 '—', 상한에 걸려 일부만 셌으면 '이상'을 붙인다 */
 function Count<T>({ load, pick, more }: { load: Load<T>; pick: (d: T) => number; more?: (d: T) => boolean }) {
@@ -305,7 +310,7 @@ const localGoal = {
   subscribe: (f: () => void) => { goalListeners.add(f); return () => { goalListeners.delete(f); }; },
 };
 
-type Done = { items: LibraryItem[]; complete: boolean };
+type Done = { items: LibraryItem[]; total_count: number; complete: boolean };
 
 function YearShelf({ done, onRetry }: { done: Load<Done>; onRetry: () => void }) {
   const user = useUser();
@@ -349,7 +354,7 @@ function YearShelf({ done, onRetry }: { done: Load<Done>; onRetry: () => void })
   }
 
   const finished = done.data.items;
-  const n = finished.length;
+  const n = done.data.total_count; // 칸은 불러온 책만 채우고, 권수는 서버 집계를 쓴다
   const slots = goal ?? 12; // 목표가 없을 때는 빈 칸 12개로 자리만 보여 준다
   const ordered = [...finished].reverse(); // 먼저 다 읽은 책부터 칸을 채운다
   const dense = Math.max(slots, n) > 48;
@@ -357,8 +362,7 @@ function YearShelf({ done, onRetry }: { done: Load<Done>; onRetry: () => void })
   const start = new Date(`${y}-01-01T00:00:00+09:00`).getTime();
   const dayN = Math.max(1, Math.ceil((now - start) / 864e5));
   let msg: string;
-  if (!done.data.complete) msg = "책이 많아 일부만 셌어요";
-  else if (goal == null) msg = "올해 목표를 정해 보세요";
+  if (goal == null) msg = "올해 목표를 정해 보세요";
   else if (n >= goal) msg = "목표를 채웠어요";
   else if (!n) msg = "첫 권을 완독하면 예상 날짜를 알려 드려요";
   else {
@@ -380,7 +384,7 @@ function YearShelf({ done, onRetry }: { done: Load<Done>; onRetry: () => void })
         </ol>
       </div>
       <aside className="goal-side">
-        <p className="goal-count"><b>{n}</b>{done.data.complete ? "" : "+"} / {goal ?? "—"}권</p>
+        <p className="goal-count"><b>{n}</b> / {goal ?? "—"}권</p>
         <p className="goal-msg">{msg}</p>
         {FEATURES.goals && server.state === "error" ? <ErrorNotice error={server.error} onRetry={reloadServer} /> : null}
         {editing ? (

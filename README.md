@@ -37,22 +37,21 @@ npm run dev                  # http://localhost:3000
 | 화면 | 경로 | 쓰는 API |
 |---|---|---|
 | 로그인·가입 | `/login` | `POST /auth/login`, `POST /auth/register`, `GET /users/me` |
-| 홈 | `/` | `GET /library`, `PATCH /library/{id}`, `PATCH /library/{id}/progress`, `GET /recommendations` |
+| 홈 | `/` | `GET /library`(올해 완독은 `finished_year`), `GET /statistics/summary`, `PATCH /library/{id}`, `POST /library/{id}/sessions`, `GET /recommendations` |
 | 책 찾기 | `/search` | `GET /books/search`, `GET /books/categories`, `GET /books/bestsellers`, `GET /books/{item_id}`, `POST /library`(독서 형태 선택 가능) |
-| 내 서재 | `/library` | `GET /library`, `PATCH /library/{id}`, `PATCH .../progress`, `PATCH .../format`, `PUT .../review`, `PUT .../tags`, `DELETE /library/{id}`, `GET·POST·DELETE /tags` |
-| 취향 | `/taste` | `GET /statistics/preferences`, `GET /statistics/yearly` |
+| 내 서재 | `/library` | `GET /library`(`tag_id`, `finished_year`, `finished_month`), `GET /statistics/summary`, `PATCH /library/{id}`, `PATCH .../progress`, `PATCH .../format`, `PUT .../review`, `PUT .../tags`, `DELETE /library/{id}`, `GET·POST·DELETE /tags` |
+| 취향 | `/taste` | `GET /statistics/yearly`, `GET /statistics/monthly`, `GET /statistics/summary`, (예정) `GET /statistics/preferences` |
 | 추천 | `/picks` | `GET /recommendations`, `POST /library` |
 
-### 백엔드 구현 상태 (FE API 연동 명세 v0.3 · BE develop `6570bc4` 기준)
-- **연결됨 (16개):** 인증, 내 정보, 도서 통합 검색(종이책·전자책)·분류·베스트셀러·상세, 서재 추가·목록·상세·상태 변경·삭제, 누적 쪽수 정정, 오늘 읽은 쪽수(`POST /library/{id}/sessions`), 독서 형태(`PATCH /library/{id}/format`), 별점·감상(`PUT /library/{id}/review`)
-- **예정:** 태그, 통계, 추천
+### 백엔드 구현 상태 (FE API 연동 명세 v0.3 · BE develop `071b3f3` 기준)
+- **연결됨 (23개):** 인증, 내 정보, 도서 통합 검색(종이책·전자책)·분류·베스트셀러·상세, 서재 추가·목록(태그·완독 시기 거르기)·상세·상태 변경·삭제, 누적 쪽수 정정, 오늘 읽은 쪽수(`POST /library/{id}/sessions`), 독서 형태, 별점·감상, 태그(목록·만들기·지우기·책에 붙이기), 통계(월별·연간·요약)
+- **예정:** 취향 분석(`/statistics/preferences`), 추천
 - **확장 제안 (타입·화면만 준비, 꺼 둠):** 연간 목표(`/goals/yearly`), 독서 활동(`/statistics/activity`), 인상 깊은 문장(`/library/{id}/notes`), 취향 점수·추천 이유(`score`, `reasons`)
 
 예정 기능은 `src/lib/features.ts` 의 상태표로 관리합니다. 값이 `false` 면 API를 부르지 않고 화면에 '준비 중'만 짧게 보여 주고(API 경로는 화면에 적지 않음), BE에 병합되면 `true` 로 바꾸면 됩니다. 404·405 응답만 보고 "없는 API"라고 짐작하지 않습니다 (없는 기록도 404이기 때문).
-- 태그 → '준비 중' 안내
-- 취향 화면 → 열리면 볼 수 있는 항목만 안내
+- 통계(`statistics`)와 취향 분석(`preferences`)은 따로 켭니다 → 지금 취향 화면은 연간·월별 완독과 평균 별점만 보이고, 분야·태그 취향은 '준비 중'
 - 추천 화면·홈 '다음 한 권' → 내 서재에 없는 국내도서 베스트셀러로 대신 보여 줌 (맞춤 추천이 아니라고 안내)
-- 태그(`tags`) → 켜면 한 책에 최대 20개, 태그 정리(지우기 확인), 서재 목록 태그 거르기(`GET /library?tag_id=`)
+- 태그(`tags`, 켜짐) → 한 책에 최대 20개, 태그 정리(지우기 확인), 서재 목록 태그 거르기. 같은 이름(대소문자 무시 등 서버 기준)은 409 → 있는 태그를 고르고, 못 찾으면 '이미 있어요' 안내
 - 확장 제안(`goals`, `activity`, `notes`, `tasteScore`) → 켜면 홈 목표·연속 기록, 서재 메모, 취향 점수·추천 이유가 나타남. 점수가 `null` 이면 0점이 아니라 '평가 없음'
 
 독서 형태는 종이책·전자책·오디오북·미지정 네 가지 중 고르고, YES24 상품 유형(전자책 상품 표시)과는 따로 둡니다.
@@ -62,8 +61,9 @@ npm run dev                  # http://localhost:3000
 ### 불러오기 실패 처리
 - 불러오지 못한 숫자는 0 이 아니라 `—` 로 보여 주고 '다시 시도'를 붙입니다.
 - 홈은 이어 읽기·읽을 예정·올해의 책장을 따로 불러와서, 한 곳이 실패해도 나머지는 보입니다.
-- 목록 전체 불러오기는 100페이지(5,000권)까지만 합니다. 거기서 멈추면 '권 이상'으로 표시합니다.
-- 검색어나 분야를 바꾸면 이전 '더 보기' 응답은 버립니다 (A → B → 다시 A 도 섞이지 않음).
+- 목록 전체 불러오기는 100페이지(5,000권)까지만 합니다. 권수는 늘 서버가 센 값(`total_count`, 요약 API)을 씁니다.
+- 검색할 때마다 번호를 올려 첫 페이지·'더 보기' 모두 구분합니다 (A → B → 다시 A 에서도 예전 결과를 보여 주지 않고, 같은 검색어를 다시 찾으면 새로 불러옴).
+- 서재 기록 패널의 저장은 한 번에 하나씩만 보냅니다 (저장 중엔 다른 저장 버튼도 막음). 늦게 온 응답이 먼저 저장한 값을 되돌리지 않게 하고, 저장한 항목의 입력칸은 서버 응답 값으로 맞춥니다.
 - 감상은 적은 그대로 보내고, 공백뿐이면 `null` 로 보냅니다.
 
 ### 명세에 없어서 프런트에서만 처리하는 것

@@ -275,6 +275,9 @@ input.line::placeholder, textarea.line::placeholder { color: var(--muted); }
 }
 .tabs button span { font: 12px var(--mono); margin-left: 6px; color: var(--muted); }
 .tabs button[aria-selected="true"] { border-bottom-color: var(--ink); color: var(--ink); font-weight: 700; }
+.lib-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.lib-filter select { min-height: 36px; border: 1px solid var(--line); background: var(--sheet); padding: 0 8px; font-size: 13px; }
+.lib-filter select:disabled { opacity: .5; }
 .lib-grid { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 32px; padding-top: 24px; align-items: start; }
 .shelf { width: 100%; border-collapse: collapse; }
 .shelf th { text-align: left; font: 400 12px var(--mono); color: var(--muted); padding: 0 12px 10px 0; border-bottom: 1px solid var(--ink); }
@@ -349,11 +352,15 @@ details.quotes li span { font: 12px var(--mono); color: var(--muted); margin-lef
 .subtabs button[aria-selected="true"] { border-bottom-color: var(--ink); color: var(--ink); font-weight: 700; }
 .insight { font: 500 17px/1.7 var(--serif); }
 .months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; align-items: end; height: 160px; border-bottom: 1px solid var(--ink); }
-.months div { position: relative; background: var(--line); min-height: 2px; }
-.months div.has { background: var(--ink2); }
-.months div.peak { background: var(--cloth); }
-.months div span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 12px var(--mono); color: var(--ink2); padding-bottom: 4px; }
-.months div.peak span { font: 700 16px var(--serif); color: var(--cloth); }
+.months > * { position: relative; background: var(--line); min-height: 2px; border: 0; padding: 0; }
+.months button { cursor: pointer; }
+.months button[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.months > .has { background: var(--ink2); }
+.months > .peak { background: var(--cloth); }
+.months > * span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 12px var(--mono); color: var(--ink2); padding-bottom: 4px; }
+.months > .peak span { font: 700 16px var(--serif); color: var(--cloth); }
+.day-list { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 8px 0 12px; }
+.day-list li { display: flex; gap: 8px; align-items: baseline; }
 .months-l { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; font: 11px var(--mono); color: var(--muted); text-align: center; padding-top: 6px; }
 details.foot-note { border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px; color: var(--ink2); }
 details.foot-note summary { cursor: pointer; font: 13px var(--mono); color: var(--ink); min-height: 32px; }

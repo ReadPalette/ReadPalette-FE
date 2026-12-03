@@ -24,6 +24,17 @@ import type {
   YearlyStats,
 } from "./types";
 
+/** GET /library 조건. finished_year·finished_month 는 완독(COMPLETED)에만 쓰고, month 는 year 가 있어야 한다 (KST 기준) */
+export type LibraryQuery = {
+  status?: ReadingStatus;
+  tag_id?: number;
+  finished_year?: number;
+  finished_month?: number;
+  page?: number;
+  page_size?: number;
+  sort?: LibrarySort;
+};
+
 /** library.all 이 한 번에 불러오는 최대 페이지 수 (50권 × 100) */
 export const ALL_PAGE_LIMIT = 100;
 
@@ -131,7 +142,7 @@ export const api = {
 
   // 5. 개인 서재
   library: {
-    list: (q: { status?: ReadingStatus; tag_id?: number; page?: number; page_size?: number; sort?: LibrarySort } = {}) =>
+    list: (q: LibraryQuery = {}) =>
       request<PageList<LibraryItem>>("GET", "/library", { query: q }),
     get: (id: number) => request<LibraryItem>("GET", `/library/${id}`),
     create: (yes24_item_id: number, status: ReadingStatus = "WANT_TO_READ", reading_format: ReadingFormat | null = null) =>
@@ -157,7 +168,7 @@ export const api = {
      * complete=false 면 상한(ALL_PAGE_LIMIT)에 걸려 일부만 불러온 것 → 화면에서 '이상'으로 보여 준다.
      */
     all: async (
-      q: { status?: ReadingStatus; sort?: LibrarySort } = {},
+      q: Omit<LibraryQuery, "page" | "page_size"> = {},
       keepGoing: (page: PageList<LibraryItem>) => boolean = () => true,
     ): Promise<{ items: LibraryItem[]; total_count: number; complete: boolean }> => {
       const items: LibraryItem[] = [];
@@ -203,7 +214,7 @@ export const api = {
 
   // 7. 통계
   stats: {
-    /** 확장 제안: 상태별 권수·평균 별점 */
+    /** 상태별 권수·별점 준 기록 수·평균 별점 (외부 조회 없이 빠름) */
     summary: () => request<LibraryStatsSummary>("GET", "/statistics/summary"),
     /** 확장 제안: 연속 기록·최근 14일 쪽수 (FEATURES.activity) */
     activity: () => request<ReadingActivity>("GET", "/statistics/activity"),
@@ -222,5 +233,7 @@ export function errorText(e: unknown): string {
     if (e.details.length) return e.details.map((d) => d.message).join(" ");
     return e.message;
   }
+  // 화면에서 직접 만든 안내 (입력 확인 등)
+  if (e instanceof Error && e.message) return e.message;
   return "알 수 없는 오류가 생겼어요.";
 }
