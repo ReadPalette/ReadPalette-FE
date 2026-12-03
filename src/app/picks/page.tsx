@@ -10,6 +10,7 @@ import { isEbook, pad2, shortCategory, year } from "@/lib/format";
 import { loadPicks, type Pick, type Picks } from "@/lib/picks";
 import { useToast } from "@/lib/toast";
 import { useLoad } from "@/lib/useLoad";
+import { FEATURES } from "@/lib/features";
 
 /**
  * 추천
@@ -53,6 +54,11 @@ function strategyText(p: Picks) {
   return "기록이 쌓이면 취향에 맞춰 골라 드려요. 지금은 많이 읽는 책이에요.";
 }
 
+/** 이유가 여러 개(reasons, 확장 제안)면 이어서, 아니면 기존 reason 한 줄 */
+function reasonText(p: Pick) {
+  return FEATURES.tasteScore && p.reasons?.length ? p.reasons.join(" · ") : p.reason;
+}
+
 function PickRow({ pick, index }: { pick: Pick; index: number }) {
   const toast = useToast();
   const [state, setState] = useState<string | null>(null);
@@ -81,7 +87,8 @@ function PickRow({ pick, index }: { pick: Pick; index: number }) {
         </p>
         <h2>{b.title}</h2>
         <p className="small muted">{b.author}</p>
-        <p className="reason"><span className="why">고른 이유</span>{pick.reason}</p>
+        <p className="reason"><span className="why">고른 이유</span>{reasonText(pick)}</p>
+        {FEATURES.tasteScore && pick.score != null ? <p className="small muted">취향 점수 {pick.score} / 100</p> : null}
       </div>
       <div className="side">
         {state ? <p className="small" role="status"><b>{state}</b></p> : <button type="button" className="btn ink" onClick={add}>읽을 예정에 담기</button>}

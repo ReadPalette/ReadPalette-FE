@@ -7,18 +7,25 @@ import type {
   Category,
   LibraryItem,
   LibrarySort,
+  LibraryStatsSummary,
   MonthlyStats,
   PageList,
   Preferences,
+  ReadingActivity,
   ReadingFormat,
+  ReadingNote,
   ReadingSession,
   ReadingStatus,
   Recommendations,
   Tag,
   TokenResponse,
   User,
+  YearlyGoal,
   YearlyStats,
 } from "./types";
+
+/** library.all 이 한 번에 불러오는 최대 페이지 수 (50권 × 100) */
+export const ALL_PAGE_LIMIT = 100;
 
 const TOKEN_KEY = "readpalette.token";
 
@@ -147,21 +154,36 @@ export const api = {
     /**
      * 목록을 끝 페이지까지 모두 불러온다 (명세: 첫 50개가 전체라고 가정하지 않는다).
      * keepGoing 이 false 를 돌려주면 그 페이지에서 멈춘다.
+     * complete=false 면 상한(ALL_PAGE_LIMIT)에 걸려 일부만 불러온 것 → 화면에서 '이상'으로 보여 준다.
      */
     all: async (
       q: { status?: ReadingStatus; sort?: LibrarySort } = {},
       keepGoing: (page: PageList<LibraryItem>) => boolean = () => true,
-    ): Promise<{ items: LibraryItem[]; total_count: number }> => {
+    ): Promise<{ items: LibraryItem[]; total_count: number; complete: boolean }> => {
       const items: LibraryItem[] = [];
       let total = 0;
-      for (let page = 1; page <= 100; page++) {
+      let complete = false;
+      for (let page = 1; page <= ALL_PAGE_LIMIT; page++) {
         const r = await api.library.list({ ...q, page, page_size: 50 });
         total = r.total_count;
         items.push(...r.items);
-        if (page >= r.total_pages || !keepGoing(r)) break;
+        if (page >= r.total_pages || !keepGoing(r)) {
+          complete = true;
+          break;
+        }
       }
       const seen = new Set<number>();
-      return { items: items.filter((it) => !seen.has(it.id) && seen.add(it.id)), total_count: total };
+      return { items: items.filter((it) => !seen.has(it.id) && seen.add(it.id)), total_count: total, complete };
+    },
+    // 9. 인상 깊은 문장 (확장 제안, FEATURES.notes)
+    notes: {
+      list: (id: number, page = 1, page_size = 20) =>
+        request<PageList<ReadingNote>>("GET", `/library/${id}/notes`, { query: { page, page_size } }),
+      create: (id: number, body: { text: string; page: number | null }) =>
+        request<ReadingNote>("POST", `/library/${id}/notes`, { body }),
+      update: (id: number, noteId: number, body: { text?: string; page?: number | null }) =>
+        request<ReadingNote>("PATCH", `/library/${id}/notes/${noteId}`, { body }),
+      remove: (id: number, noteId: number) => request<void>("DELETE", `/library/${id}/notes/${noteId}`),
     },
   },
 
@@ -172,8 +194,19 @@ export const api = {
     remove: (id: number) => request<void>("DELETE", `/tags/${id}`),
   },
 
+  // 10. 연간 목표 (확장 제안, FEATURES.goals)
+  goals: {
+    get: (year?: number) => request<YearlyGoal>("GET", "/goals/yearly", { query: { year } }),
+    set: (year: number, target_count: number) =>
+      request<YearlyGoal>("PUT", `/goals/yearly/${year}`, { body: { target_count } }),
+  },
+
   // 7. 통계
   stats: {
+    /** 확장 제안: 상태별 권수·평균 별점 */
+    summary: () => request<LibraryStatsSummary>("GET", "/statistics/summary"),
+    /** 확장 제안: 연속 기록·최근 14일 쪽수 (FEATURES.activity) */
+    activity: () => request<ReadingActivity>("GET", "/statistics/activity"),
     monthly: (year?: number, month?: number) => request<MonthlyStats>("GET", "/statistics/monthly", { query: { year, month } }),
     yearly: (year?: number) => request<YearlyStats>("GET", "/statistics/yearly", { query: { year } }),
     preferences: () => request<Preferences>("GET", "/statistics/preferences"),

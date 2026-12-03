@@ -1,8 +1,8 @@
 import { api } from "./api";
 import { FEATURES } from "./features";
-import type { BookSummary, Recommendations } from "./types";
+import type { RecommendationItem, Recommendations } from "./types";
 
-export type Pick = { book: BookSummary; reason: string };
+export type Pick = RecommendationItem;
 export type Picks = { items: Pick[]; strategy: Recommendations["strategy"]; partial: boolean; fallback: boolean };
 
 /**

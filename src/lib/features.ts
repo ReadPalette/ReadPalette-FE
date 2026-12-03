@@ -14,6 +14,14 @@ export const FEATURES = {
   statistics: false,
   /** GET /recommendations (#18) */
   recommendations: false,
+  /** 확장 제안: GET·PUT /goals/yearly (#23). 꺼져 있으면 올해 목표는 이 기기(localStorage)에만 둔다 */
+  goals: false,
+  /** 확장 제안: GET /statistics/activity (연속 기록·최근 쪽수) */
+  activity: false,
+  /** 확장 제안: /library/{id}/notes 인상 깊은 문장 (#22) */
+  notes: false,
+  /** 확장 제안: 취향 점수(score)·추천 이유(reasons). 응답에 값이 있을 때만 보여 준다 */
+  tasteScore: false,
 } as const;
 
 export type Feature = keyof typeof FEATURES;
