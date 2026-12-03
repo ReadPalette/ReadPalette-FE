@@ -1,0 +1,8 @@
+fastapi>=0.115
+uvicorn[standard]
+sqlalchemy[asyncio]>=2.0
+aiosqlite
+httpx
+pydantic>=2
+pytest
+# MySQL 사용 시: aiomysql
