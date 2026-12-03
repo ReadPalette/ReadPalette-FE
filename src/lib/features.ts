@@ -18,10 +18,3 @@ export const FEATURES = {
 
 export type Feature = keyof typeof FEATURES;
 
-/** '준비 중' 안내에 쓰는 API 이름 */
-export const FEATURE_API: Record<Feature, string> = {
-  review: "PUT /library/{id}/review",
-  tags: "GET /tags, PUT /library/{id}/tags",
-  statistics: "GET /statistics/preferences, GET /statistics/yearly",
-  recommendations: "GET /recommendations",
-};

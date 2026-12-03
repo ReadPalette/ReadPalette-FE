@@ -36,7 +36,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="wrap">
           <Link className="brand" href="/">
             <Logo size={24} />
-            Dogear
+            ReadPalette
           </Link>
           <nav className="nav" aria-label="주요 메뉴">
             {NAV.map((n) => (
@@ -58,8 +58,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </main>
       <footer className="foot">
         <div className="wrap">
-          <span>도서 정보 출처 YES24</span>
-          <span>ReadPalette · Dogear</span>
+          <span>ReadPalette</span>
+          <span>도서 정보 YES24</span>
         </div>
       </footer>
     </>

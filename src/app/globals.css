@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 /*
- * Dogear v3 디자인 토큰 — Tailwind 유틸리티로도 쓸 수 있게 @theme 에 올린다.
+ * ReadPalette v3 디자인 토큰 — Tailwind 유틸리티로도 쓸 수 있게 @theme 에 올린다.
  * 예) bg-paper text-ink border-line bg-cloth font-serif
  * 규칙: 모서리 0 · 그림자 없음 · 초록(cloth)은 한 화면에 한 곳 · 형광펜(lime)은 접힌 모서리와 밑줄에만
- * 화면별 스타일은 dogear.css 에 있다.
+ * 화면별 스타일은 app.css 에 있다.
  */
 @theme {
   --color-paper: #faf8f3;
