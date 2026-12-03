@@ -1,0 +1,125 @@
+// ReadPalette-BE API 명세(docs/api-spec.md, v0.1)의 응답 타입. JSON은 snake_case 그대로 쓴다.
+
+export type ReadingStatus = "WANT_TO_READ" | "READING" | "COMPLETED";
+
+export const STATUS_LABEL: Record<ReadingStatus, string> = {
+  WANT_TO_READ: "읽을 예정",
+  READING: "읽는 중",
+  COMPLETED: "다 읽음",
+};
+
+export const STATUS_ORDER: ReadingStatus[] = ["READING", "WANT_TO_READ", "COMPLETED"];
+
+export interface User {
+  id: number;
+  email: string;
+  nickname: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_in: number;
+}
+
+export interface BookSummary {
+  yes24_item_id: number;
+  isbn13: string | null;
+  title: string;
+  author: string | null;
+  publisher: string | null;
+  published_date: string | null;
+  category_name: string | null;
+  cover_url: string | null;
+  product_url: string;
+  source: "YES24";
+}
+
+export interface BookDetail extends BookSummary {
+  subtitle: string | null;
+  total_pages: number | null;
+  external_rating: number | null;
+  description: string | null;
+  table_of_contents: string | null;
+  ebook_id: number | null;
+}
+
+export interface PageList<T> {
+  items: T[];
+  page: number;
+  page_size: number;
+  total_count: number;
+  total_pages: number;
+}
+
+export interface Category {
+  category_id: string;
+  category_name: string;
+  category_full_path: string;
+  category_url: string;
+}
+
+export interface Tag {
+  id: number;
+  name: string;
+  created_at: string;
+}
+
+export interface LibraryItem {
+  id: number;
+  yes24_item_id: number;
+  status: ReadingStatus;
+  current_page: number;
+  total_pages: number | null;
+  progress_percent: number | null;
+  rating: number | null;
+  review: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
+  tags: Tag[];
+  metadata_status: "AVAILABLE" | "UNAVAILABLE";
+  book: BookSummary | null;
+}
+
+export type LibrarySort = "updated_desc" | "created_desc" | "finished_desc";
+
+export interface MonthlyStats {
+  year: number;
+  month: number;
+  timezone: string;
+  completed_count: number;
+  daily_counts: { date: string; count: number }[];
+}
+
+export interface YearlyStats {
+  year: number;
+  timezone: string;
+  completed_count: number;
+  monthly_counts: { month: number; count: number }[];
+}
+
+export interface Preferences {
+  completed_count: number;
+  tag_assignment_count: number;
+  partial: boolean;
+  categories: { name: string; count: number; percentage: number }[];
+  tags: { id: number; name: string; count: number; percentage: number }[];
+}
+
+export interface Recommendations {
+  strategy: "PREFERENCE" | "POPULAR";
+  partial: boolean;
+  items: { book: BookSummary; reason: string }[];
+}
+
+export interface ApiErrorBody {
+  error: {
+    code: string;
+    message: string;
+    details: { field?: string; message: string }[];
+  };
+}

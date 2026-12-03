@@ -1,0 +1,167 @@
+// ReadPalette-BE 호출. 브라우저는 같은 출처의 /api/v1/* 로 부르고,
+// next.config.ts 의 rewrites 가 API_BASE_URL(기본 http://localhost:8000)로 넘겨 준다 → CORS 설정 없이 동작.
+import type {
+  ApiErrorBody,
+  BookDetail,
+  BookSummary,
+  Category,
+  LibraryItem,
+  LibrarySort,
+  MonthlyStats,
+  PageList,
+  Preferences,
+  ReadingStatus,
+  Recommendations,
+  Tag,
+  TokenResponse,
+  User,
+  YearlyStats,
+} from "./types";
+
+const TOKEN_KEY = "readpalette.token";
+
+/** 명세는 토큰을 메모리에 두길 권한다. 새로고침마다 재로그인은 불편해서 탭을 닫으면 지워지는 sessionStorage에 둔다. */
+export const tokenStore = {
+  get(): string | null {
+    if (typeof window === "undefined") return null;
+    return window.sessionStorage.getItem(TOKEN_KEY);
+  },
+  set(token: string) {
+    window.sessionStorage.setItem(TOKEN_KEY, token);
+  },
+  clear() {
+    window.sessionStorage.removeItem(TOKEN_KEY);
+  },
+};
+
+export const UNAUTHORIZED_EVENT = "readpalette:unauthorized";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details: { field?: string; message: string }[] = [],
+    readonly endpoint = "",
+  ) {
+    super(message);
+  }
+
+  /** 백엔드에 아직 없는 엔드포인트(라우트 없음 404 / 메서드 없음 405) */
+  get unavailable() {
+    return this.status === 405 || (this.status === 404 && this.message === "Not Found");
+  }
+}
+
+type Query = Record<string, string | number | undefined | null>;
+
+async function request<T>(
+  method: string,
+  path: string,
+  opts: { body?: unknown; query?: Query; auth?: boolean } = {},
+): Promise<T> {
+  const { body, query, auth = true } = opts;
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query ?? {})) {
+    if (v !== undefined && v !== null && v !== "") params.set(k, String(v));
+  }
+  const qs = params.toString();
+  const url = `/api/v1${path}${qs ? `?${qs}` : ""}`;
+  const endpoint = `${method} ${path.replace(/\/\d+/g, "/{id}")}`;
+
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const token = tokenStore.get();
+  if (auth && token) headers.Authorization = `Bearer ${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "서버에 연결하지 못했어요. 백엔드가 켜져 있는지 확인해 주세요.", [], endpoint);
+  }
+
+  if (res.status === 204) return undefined as T;
+
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    // Next 프록시가 백엔드에 닿지 못하면 HTML 500을 돌려준다
+  }
+
+  if (!res.ok) {
+    const err = (data as ApiErrorBody | null)?.error;
+    const apiError = err
+      ? new ApiError(res.status, err.code, err.message, err.details ?? [], endpoint)
+      : new ApiError(res.status, "NETWORK_ERROR", "서버에 연결하지 못했어요. 백엔드가 켜져 있는지 확인해 주세요.", [], endpoint);
+    if (res.status === 401 && auth) {
+      tokenStore.clear();
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
+    throw apiError;
+  }
+  return data as T;
+}
+
+export const api = {
+  // 3. 인증 및 사용자
+  register: (body: { email: string; password: string; nickname: string }) =>
+    request<User>("POST", "/auth/register", { body, auth: false }),
+  login: (body: { email: string; password: string }) =>
+    request<TokenResponse>("POST", "/auth/login", { body, auth: false }),
+  me: () => request<User>("GET", "/users/me"),
+
+  // 4. 도서
+  searchBooks: (q: string, page = 1, page_size = 20) =>
+    request<PageList<BookSummary>>("GET", "/books/search", { query: { q, page, page_size }, auth: false }),
+  book: (itemId: number) => request<BookDetail>("GET", `/books/${itemId}`, { auth: false }),
+  categories: () => request<{ items: Category[] }>("GET", "/books/categories", { auth: false }),
+  bestsellers: (category_id = "001", page = 1, page_size = 20) =>
+    request<PageList<BookSummary>>("GET", "/books/bestsellers", { query: { category_id, page, page_size }, auth: false }),
+
+  // 5. 개인 서재
+  library: {
+    list: (q: { status?: ReadingStatus; tag_id?: number; page?: number; page_size?: number; sort?: LibrarySort } = {}) =>
+      request<PageList<LibraryItem>>("GET", "/library", { query: q }),
+    get: (id: number) => request<LibraryItem>("GET", `/library/${id}`),
+    create: (yes24_item_id: number, status: ReadingStatus = "WANT_TO_READ") =>
+      request<LibraryItem>("POST", "/library", { body: { yes24_item_id, status } }),
+    setStatus: (id: number, status: ReadingStatus) =>
+      request<LibraryItem>("PATCH", `/library/${id}`, { body: { status } }),
+    setProgress: (id: number, current_page: number) =>
+      request<LibraryItem>("PATCH", `/library/${id}/progress`, { body: { current_page } }),
+    setReview: (id: number, rating: number | null, review: string | null) =>
+      request<LibraryItem>("PUT", `/library/${id}/review`, { body: { rating, review } }),
+    setTags: (id: number, tag_ids: number[]) =>
+      request<LibraryItem>("PUT", `/library/${id}/tags`, { body: { tag_ids } }),
+    remove: (id: number) => request<void>("DELETE", `/library/${id}`),
+  },
+
+  // 6. 태그
+  tags: {
+    list: () => request<{ items: Tag[] }>("GET", "/tags"),
+    create: (name: string) => request<Tag>("POST", "/tags", { body: { name } }),
+    remove: (id: number) => request<void>("DELETE", `/tags/${id}`),
+  },
+
+  // 7. 통계
+  stats: {
+    monthly: (year?: number, month?: number) => request<MonthlyStats>("GET", "/statistics/monthly", { query: { year, month } }),
+    yearly: (year?: number) => request<YearlyStats>("GET", "/statistics/yearly", { query: { year } }),
+    preferences: () => request<Preferences>("GET", "/statistics/preferences"),
+  },
+
+  // 8. 추천
+  recommendations: (limit = 10) => request<Recommendations>("GET", "/recommendations", { query: { limit } }),
+};
+
+/** 화면에 보여 줄 한 줄 오류 문구 */
+export function errorText(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.unavailable) return `아직 백엔드에 없는 기능이에요 (${e.endpoint}).`;
+    if (e.details.length) return e.details.map((d) => d.message).join(" ");
+    return e.message;
+  }
+  return "알 수 없는 오류가 생겼어요.";
+}
