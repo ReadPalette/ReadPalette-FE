@@ -1,17 +1,27 @@
 import { ApiError, errorText } from "@/lib/api";
+import { FEATURE_API, type Feature } from "@/lib/features";
 
-/** API 오류를 한 줄로 보여 준다. 아직 백엔드에 없는 기능이면 "준비 중"으로 구분한다 */
+/** API 오류를 한 줄로 보여 준다. 다시 시도하면 될 수 있는 오류에만 '다시 시도'를 붙인다 */
 export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const unavailable = error instanceof ApiError && error.unavailable;
+  const retry = onRetry && (!(error instanceof ApiError) || error.retryable);
   return (
-    <p className={`notice ${unavailable ? "wait" : "err"}`} role={unavailable ? "status" : "alert"}>
-      {unavailable ? <span className="box">준비 중</span> : null}
+    <p className="notice err" role="alert">
       {errorText(error)}
-      {onRetry && !unavailable ? (
+      {retry ? (
         <button type="button" className="link" onClick={onRetry}>
           다시 시도
         </button>
       ) : null}
+    </p>
+  );
+}
+
+/** 상태표에서 아직 '예정'인 기능 자리에 두는 한 줄 안내 (API는 부르지 않는다) */
+export function PendingNote({ feature }: { feature: Feature }) {
+  return (
+    <p className="notice wait" role="status">
+      <span className="box">준비 중</span>
+      아직 백엔드에 없는 기능이에요 ({FEATURE_API[feature]}).
     </p>
   );
 }

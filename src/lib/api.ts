@@ -10,6 +10,7 @@ import type {
   MonthlyStats,
   PageList,
   Preferences,
+  ReadingSession,
   ReadingStatus,
   Recommendations,
   Tag,
@@ -47,9 +48,9 @@ export class ApiError extends Error {
     super(message);
   }
 
-  /** 백엔드에 아직 없는 엔드포인트(라우트 없음 404 / 메서드 없음 405) */
-  get unavailable() {
-    return this.status === 405 || (this.status === 404 && this.message === "Not Found");
+  /** 다시 시도하면 될 수 있는 오류 (연결 끊김, 외부 조회 장애, 서버 오류) */
+  get retryable() {
+    return this.status === 0 || this.status >= 500;
   }
 }
 
@@ -136,6 +137,28 @@ export const api = {
     setTags: (id: number, tag_ids: number[]) =>
       request<LibraryItem>("PUT", `/library/${id}/tags`, { body: { tag_ids } }),
     remove: (id: number) => request<void>("DELETE", `/library/${id}`),
+    /** 오늘 읽은 쪽수(증가량) 기록. request_id 가 같으면 서버가 한 번만 반영한다 */
+    addSession: (id: number, body: { request_id: string; pages_read: number }) =>
+      request<ReadingSession>("POST", `/library/${id}/sessions`, { body }),
+    /**
+     * 목록을 끝 페이지까지 모두 불러온다 (명세: 첫 50개가 전체라고 가정하지 않는다).
+     * keepGoing 이 false 를 돌려주면 그 페이지에서 멈춘다.
+     */
+    all: async (
+      q: { status?: ReadingStatus; sort?: LibrarySort } = {},
+      keepGoing: (page: PageList<LibraryItem>) => boolean = () => true,
+    ): Promise<{ items: LibraryItem[]; total_count: number }> => {
+      const items: LibraryItem[] = [];
+      let total = 0;
+      for (let page = 1; page <= 100; page++) {
+        const r = await api.library.list({ ...q, page, page_size: 50 });
+        total = r.total_count;
+        items.push(...r.items);
+        if (page >= r.total_pages || !keepGoing(r)) break;
+      }
+      const seen = new Set<number>();
+      return { items: items.filter((it) => !seen.has(it.id) && seen.add(it.id)), total_count: total };
+    },
   },
 
   // 6. 태그
@@ -159,7 +182,6 @@ export const api = {
 /** 화면에 보여 줄 한 줄 오류 문구 */
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.unavailable) return `아직 백엔드에 없는 기능이에요 (${e.endpoint}).`;
     if (e.details.length) return e.details.map((d) => d.message).join(" ");
     return e.message;
   }

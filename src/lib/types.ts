@@ -1,11 +1,12 @@
-// ReadPalette-BE API 명세(docs/api-spec.md, v0.1)의 응답 타입. JSON은 snake_case 그대로 쓴다.
+// ReadPalette FE API 연동 명세 v0.3 (BE develop efd2637)의 응답 타입. JSON은 snake_case 그대로 쓴다.
 
 export type ReadingStatus = "WANT_TO_READ" | "READING" | "COMPLETED";
 
+/** 명세 3장의 상태 라벨 */
 export const STATUS_LABEL: Record<ReadingStatus, string> = {
   WANT_TO_READ: "읽을 예정",
   READING: "읽는 중",
-  COMPLETED: "다 읽음",
+  COMPLETED: "완독",
 };
 
 export const STATUS_ORDER: ReadingStatus[] = ["READING", "WANT_TO_READ", "COMPLETED"];
@@ -86,6 +87,19 @@ export interface LibraryItem {
 }
 
 export type LibrarySort = "updated_desc" | "created_desc" | "finished_desc";
+
+/** POST /library/{id}/sessions 응답 (오늘 읽은 쪽수 한 번) */
+export interface ReadingSession {
+  id: number;
+  library_item_id: number;
+  request_id: string;
+  /** KST 날짜 YYYY-MM-DD. UTC로 다시 바꾸지 않는다 */
+  reading_date: string;
+  pages_read: number;
+  /** 처음 기록했을 때의 누적 쪽수. 재시도 성공 뒤에는 서재를 다시 불러온다 */
+  current_page_after: number;
+  created_at: string;
+}
 
 export interface MonthlyStats {
   year: number;
