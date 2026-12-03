@@ -24,11 +24,17 @@ export function kstYear(iso: string | Date = new Date()) {
   return Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date(iso)));
 }
 
-/** "국내도서-소설/시/희곡" → "소설/시/희곡" */
+/** "국내도서-소설/시/희곡" → "소설/시/희곡", "eBook-문학-소설" → "문학-소설" */
 export function shortCategory(name: string | null) {
   if (!name) return null;
-  return name.replace(/^국내도서[-\s>]*/, "") || name;
+  return name.replace(/^(국내도서|ebook)[-\s>]*/i, "") || name;
 }
+
+/**
+ * 상품 분류가 전자책인지 (YES24는 eBook/ebook 을 섞어 쓴다 → 대소문자 무시).
+ * 상품 유형 보조 표시에만 쓰고, 사용자의 독서 형태를 정하는 데는 쓰지 않는다.
+ */
+export const isEbook = (name: string | null) => !!name && /^ebook/i.test(name);
 
 export const year = (date: string | null) => (date ? date.slice(0, 4) : null);
 

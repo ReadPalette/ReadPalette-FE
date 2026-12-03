@@ -1,19 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Cover } from "@/components/Cover";
 import { ErrorNotice } from "@/components/Notice";
 import { api, ApiError, errorText } from "@/lib/api";
-import { pad2, shortCategory, year } from "@/lib/format";
+import { isEbook, pad2, shortCategory, year } from "@/lib/format";
 import { useToast } from "@/lib/toast";
-import { maybe, useLoad } from "@/lib/useLoad";
+import { useLoad } from "@/lib/useLoad";
 import type { BookSummary, PageList, ReadingStatus } from "@/lib/types";
 import { STATUS_LABEL } from "@/lib/types";
 
 /**
  * 책 찾기
- * - 검색어가 있으면 GET /books/search, 없으면 고른 분야의 GET /books/bestsellers
+ * - 검색어가 있으면 GET /books/search (종이책·전자책 통합), 없으면 고른 분야의 GET /books/bestsellers
  * - 분야 목록 GET /books/categories, 상세 GET /books/{item_id}, 담기 POST /library
  */
 export default function SearchPage() {
@@ -27,25 +27,49 @@ export default function SearchPage() {
   const [first, reload] = useLoad(() => (q ? api.searchBooks(q, 1) : api.bestsellers(cat, 1)), [q, cat]);
 
   const loaded = first.state === "ok" ? [first.data, ...pages] : [];
-  const items = loaded.flatMap((p) => p.items);
+  // 검색 결과는 실시간이라 페이지 사이에 같은 책이 다시 올 수 있다 → 한 번만 보여 준다
+  const seen = new Set<number>();
+  const items = loaded.flatMap((p) => p.items).filter((b) => !seen.has(b.yes24_item_id) && seen.add(b.yes24_item_id));
   const last = loaded.at(-1);
   const total = first.state === "ok" ? first.data.total_count : 0;
   const sel = items.find((b) => b.yes24_item_id === selId) ?? null;
   const [moreBusy, setMoreBusy] = useState(false);
+  const [moreError, setMoreError] = useState<unknown>(null);
+
+  // 지금 보고 있는 목록의 이름표. 늦게 도착한 이전 검색의 '더 보기' 응답은 버린다.
+  const listKey = `${q}|${cat}`;
+  const listKeyRef = useRef(listKey);
+  useEffect(() => {
+    listKeyRef.current = listKey;
+  }, [listKey]);
+
+  function reset(nextQ: string, nextCat = cat) {
+    setPages([]);
+    setSelId(null);
+    setMoreError(null);
+    setMoreBusy(false);
+    setQ(nextQ);
+    setCat(nextCat);
+  }
 
   async function more() {
-    if (!last) return;
+    if (!last || moreBusy) return;
+    const key = listKey;
     setMoreBusy(true);
-    const next = await maybe(q ? api.searchBooks(q, last.page + 1) : api.bestsellers(cat, last.page + 1));
-    if (next) setPages((p) => [...p, next]);
-    setMoreBusy(false);
+    setMoreError(null);
+    try {
+      const next = await (q ? api.searchBooks(q, last.page + 1) : api.bestsellers(cat, last.page + 1));
+      if (listKeyRef.current === key) setPages((p) => [...p, next]);
+    } catch (err) {
+      if (listKeyRef.current === key) setMoreError(err);
+    } finally {
+      if (listKeyRef.current === key) setMoreBusy(false);
+    }
   }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    setPages([]);
-    setSelId(null);
-    setQ(input.trim());
+    reset(input.trim());
   }
 
   const catItems = cats.state === "ok" ? cats.data.items : [];
@@ -61,7 +85,7 @@ export default function SearchPage() {
           {q ? (
             <>
               ‘{q}’ 검색 결과 {total.toLocaleString()}권 ·{" "}
-              <button type="button" className="link" onClick={() => { setInput(""); setQ(""); setPages([]); setSelId(null); }}>
+              <button type="button" className="link" onClick={() => { setInput(""); reset(""); }}>
                 베스트셀러로 돌아가기
               </button>
             </>
@@ -80,7 +104,7 @@ export default function SearchPage() {
               key={c.category_id}
               type="button"
               aria-pressed={!q && cat === c.category_id}
-              onClick={() => { setQ(""); setInput(""); setPages([]); setSelId(null); setCat(c.category_id); }}
+              onClick={() => { setInput(""); reset("", c.category_id); }}
             >
               {c.category_name}
             </button>
@@ -106,13 +130,14 @@ export default function SearchPage() {
                     <span className="txt">
                       <b>{b.title}</b>
                       <span className="meta">{[b.author, b.publisher, year(b.published_date)].filter(Boolean).join(" · ")}</span>
-                      {b.category_name ? <span className="flag">{shortCategory(b.category_name)}</span> : null}
+                      {b.category_name ? <span className="flag">{isEbook(b.category_name) ? "전자책 · " : ""}{shortCategory(b.category_name)}</span> : null}
                     </span>
                   </button>
                 </li>
               ))}
             </ol>
           ) : null}
+          {moreError ? <ErrorNotice error={moreError} onRetry={more} /> : null}
           {last && last.page < last.total_pages ? (
             <button type="button" className="btn sm more" onClick={more} disabled={moreBusy}>
               {moreBusy ? "불러오는 중…" : `더 보기 (${items.length} / ${last.total_count})`}
@@ -170,7 +195,7 @@ function BookPanel({ book }: { book: BookSummary | null }) {
       <div className="cover-row">
         <Cover book={book} w={96} h={140} />
         <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-          <p className="lbl">{shortCategory(book.category_name) ?? "YES24"}</p>
+          <p className="lbl">{[isEbook(book.category_name) ? "전자책" : null, shortCategory(book.category_name) ?? "YES24"].filter(Boolean).join(" · ")}</p>
           <h2>{book.title}</h2>
           {d?.subtitle ? <p className="small muted">{d.subtitle}</p> : null}
         </div>

@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useState } from "react";
 import { Cover } from "@/components/Cover";
 import { HalfStars, StarsText } from "@/components/HalfStars";
-import { ErrorNotice } from "@/components/Notice";
+import { ErrorNotice, PendingNote } from "@/components/Notice";
 import { api, ApiError } from "@/lib/api";
-import { kstDate, ratingWord, shortCategory } from "@/lib/format";
+import { FEATURES } from "@/lib/features";
+import { isEbook, kstDate, ratingWord, shortCategory } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { maybe, useLoad } from "@/lib/useLoad";
 import type { LibraryItem, ReadingStatus, Tag } from "@/lib/types";
@@ -14,13 +15,14 @@ import { STATUS_LABEL, STATUS_ORDER } from "@/lib/types";
 
 /**
  * 내 서재
- * - 목록 GET /library?status=&page_size=50, 탭별 권수는 page_size=1 의 total_count
- * - 편집: PATCH /library/{id}, PATCH /library/{id}/progress, PUT /library/{id}/review,
- *         GET·POST /tags, PUT /library/{id}/tags, DELETE /library/{id}
+ * - 목록 GET /library?status= (50권씩, '더 보기'로 다음 페이지), 탭별 권수는 page_size=1 의 total_count
+ * - 편집: PATCH /library/{id}(상태), PATCH /library/{id}/progress(누적 쪽수 정정), DELETE /library/{id}
+ * - 예정(features.ts): PUT /library/{id}/review, GET·POST /tags, PUT /library/{id}/tags
  */
 export default function LibraryPage() {
   const [tab, setTab] = useState<ReadingStatus>("READING");
   const [selId, setSelId] = useState<number | null>(null);
+  const [pageCount, setPageCount] = useState(1);
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((v) => v + 1);
 
@@ -31,10 +33,17 @@ export default function LibraryPage() {
       ),
     [version],
   );
-  const [list, reload] = useLoad(
-    () => api.library.list({ status: tab, page_size: 50, sort: tab === "COMPLETED" ? "finished_desc" : "updated_desc" }),
-    [tab, version],
-  );
+  // 지금까지 펼친 페이지(1~pageCount)를 다시 불러온다. 고친 뒤 새로고침해도 보던 책이 사라지지 않게.
+  const [list, reload] = useLoad(async () => {
+    const sort = tab === "COMPLETED" ? "finished_desc" : "updated_desc";
+    const pages = await Promise.all(
+      Array.from({ length: pageCount }, (_, i) => api.library.list({ status: tab, sort, page: i + 1, page_size: 50 })),
+    );
+    const seen = new Set<number>();
+    const items = pages.flatMap((p) => p.items).filter((it) => !seen.has(it.id) && seen.add(it.id));
+    const last = pages[pages.length - 1];
+    return { items, total_count: last.total_count, hasMore: last.page < last.total_pages };
+  }, [tab, version, pageCount]);
 
   const items = list.state === "ok" ? list.data.items : [];
   const sel = items.find((r) => r.id === selId) ?? items[0] ?? null;
@@ -52,7 +61,7 @@ export default function LibraryPage() {
 
       <div className="tabs" role="tablist" aria-label="읽기 상태">
         {STATUS_ORDER.map((s) => (
-          <button key={s} type="button" role="tab" aria-selected={tab === s} onClick={() => { setTab(s); setSelId(null); }}>
+          <button key={s} type="button" role="tab" aria-selected={tab === s} onClick={() => { setTab(s); setSelId(null); setPageCount(1); }}>
             {STATUS_LABEL[s]}
             <span>{counts.state === "ok" ? counts.data[s] : "·"}</span>
           </button>
@@ -103,6 +112,11 @@ export default function LibraryPage() {
               </tbody>
             </table>
           ) : null}
+          {list.state === "ok" && list.data.hasMore ? (
+            <button type="button" className="btn sm more" onClick={() => setPageCount((n) => n + 1)}>
+              더 보기 ({items.length} / {list.data.total_count})
+            </button>
+          ) : null}
         </div>
         {sel ? <Editor key={sel.id} item={sel} onChanged={refresh} /> : null}
       </div>
@@ -126,9 +140,10 @@ function Editor({ item, onChanged }: { item: LibraryItem; onChanged: () => void 
   const [tagIds, setTagIds] = useState<number[]>(item.tags.map((t) => t.id));
   const [newTag, setNewTag] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [errors, setErrors] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [tags, reloadTags] = useLoad(() => api.tags.list(), []);
+  const [tags, reloadTags] = useLoad(() => (FEATURES.tags ? api.tags.list() : Promise.resolve({ items: [] as Tag[] })), []);
 
   async function run(key: string, fn: () => Promise<LibraryItem | void>, done: string) {
     setBusy(key);
@@ -158,7 +173,8 @@ function Editor({ item, onChanged }: { item: LibraryItem; onChanged: () => void 
       try {
         tag = await api.tags.create(name);
       } catch (e2) {
-        if (e2 instanceof ApiError && e2.code === "TAG_ALREADY_EXISTS") tag = allTags.find((t) => t.name === name);
+        // 같은 이름 태그가 이미 있으면 409 → 있는 태그를 그대로 고른다
+        if (e2 instanceof ApiError && e2.status === 409) tag = allTags.find((t) => t.name === name);
         else throw e2;
       }
       setNewTag("");
@@ -174,7 +190,7 @@ function Editor({ item, onChanged }: { item: LibraryItem; onChanged: () => void 
         <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
           <span className={`status-label ${it.status}`} style={{ alignSelf: "flex-start" }}>{STATUS_LABEL[it.status]}</span>
           <h2>{b?.title ?? `YES24 상품 ${it.yes24_item_id}`}</h2>
-          <p className="small muted">{b ? [b.author, shortCategory(b.category_name)].filter(Boolean).join(" · ") : "YES24에서 도서 정보를 불러오지 못했어요"}</p>
+          <p className="small muted">{b ? [b.author, isEbook(b.category_name) ? "전자책" : null, shortCategory(b.category_name)].filter(Boolean).join(" · ") : "YES24에서 도서 정보를 불러오지 못했어요"}</p>
         </div>
       </div>
 
@@ -185,7 +201,13 @@ function Editor({ item, onChanged }: { item: LibraryItem; onChanged: () => void 
             <div className="seg" role="radiogroup" aria-labelledby="st-l">
               {(["WANT_TO_READ", "READING", "COMPLETED"] as ReadingStatus[]).map((s) => (
                 <button key={s} type="button" role="radio" data-st={s} aria-checked={it.status === s} disabled={busy === "status"}
-                  onClick={() => s !== it.status && run("status", () => api.library.setStatus(it.id, s), `‘${STATUS_LABEL[s]}’으로 옮겼어요`)}>
+                  onClick={() => {
+                    if (s === it.status) return;
+                    // 읽을 예정으로 되돌리면 서버가 진도와 시작·완독일을 지운다 → 먼저 확인
+                    if (s === "WANT_TO_READ") return setConfirmReset(true);
+                    setConfirmReset(false);
+                    run("status", () => api.library.setStatus(it.id, s), `‘${STATUS_LABEL[s]}’으로 옮겼어요`);
+                  }}>
                   {STATUS_LABEL[s]}
                 </button>
               ))}
@@ -209,6 +231,18 @@ function Editor({ item, onChanged }: { item: LibraryItem; onChanged: () => void 
           </div>
         ) : null}
       </dl>
+      {confirmReset ? (
+        <div className="notice" role="alert">
+          ‘읽을 예정’으로 옮기면 기록한 {it.current_page}쪽이 0쪽으로 돌아가고 시작·완독 날짜도 지워져요. 별점과 감상은 남아요.
+          <span className="links">
+            <button type="button" className="link danger" disabled={busy === "status"}
+              onClick={() => { setConfirmReset(false); run("status", () => api.library.setStatus(it.id, "WANT_TO_READ"), "‘읽을 예정’으로 옮겼어요"); }}>
+              옮기기
+            </button>
+            <button type="button" className="link" onClick={() => setConfirmReset(false)}>취소</button>
+          </span>
+        </div>
+      ) : null}
       {err("status")}
       {err("progress")}
 
@@ -221,15 +255,16 @@ function Editor({ item, onChanged }: { item: LibraryItem; onChanged: () => void 
         <textarea className="line" id="p-review" maxLength={2000} value={review} onChange={(e) => setReview(e.target.value)} placeholder="어떤 장면이 오래 남았어요?" />
         <span className="small muted" style={{ textAlign: "right" }}>{review.length} / 2000</span>
       </div>
-      <button type="button" className="btn ink" disabled={busy === "review"}
+      <button type="button" className="btn ink" disabled={!FEATURES.review || busy === "review"}
         onClick={() => run("review", () => api.library.setReview(it.id, rating, review.trim() || null), "별점과 감상을 저장했어요")}>
         별점·감상 저장
       </button>
+      {!FEATURES.review ? <PendingNote feature="review" /> : null}
       {err("review")}
 
       <div className="field">
         <span className="flabel">태그</span>
-        {tags.state === "error" ? <ErrorNotice error={tags.error} /> : (
+        {!FEATURES.tags ? <PendingNote feature="tags" /> : tags.state === "error" ? <ErrorNotice error={tags.error} onRetry={reloadTags} /> : (
           <>
             <div className="chips">
               {allTags.map((t) => (
