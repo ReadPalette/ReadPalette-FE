@@ -25,7 +25,8 @@ export const FORMAT_ORDER: ReadingFormat[] = ["PAPER", "EBOOK", "AUDIOBOOK"];
 
 /** 화면에서 고르는 네 가지 (null = 미지정) */
 export const FORMAT_CHOICES: (ReadingFormat | null)[] = [...FORMAT_ORDER, null];
-export const formatLabel = (f: ReadingFormat | null) => (f ? FORMAT_LABEL[f] : "미지정");
+/** 모르는 값이 와도 undefined 대신 "미지정" (BE 형태는 PAPER·EBOOK·AUDIOBOOK 3가지, 비어 있으면 null) */
+export const formatLabel = (f: ReadingFormat | null) => (f && FORMAT_LABEL[f]) || "미지정";
 
 export interface User {
   id: number;
@@ -133,31 +134,36 @@ export interface YearlyStats {
   monthly_counts: { month: number; count: number }[];
 }
 
-/** 분야·태그 한 줄. rated_count·avg_rating·score 는 확장 제안(합의 전)이라 없을 수 있다. null 을 0으로 바꾸지 않는다 */
+/** 분야·태그 한 줄. name 이 "UNKNOWN" 이면 분류를 못 찾은 책 묶음. null 을 0으로 바꾸지 않는다 */
 export interface PreferenceGroup {
   name: string;
   count: number;
   percentage: number;
-  rated_count?: number;
-  avg_rating?: number | null;
-  /** 취향 점수 0~100 (확률 아님). percentage 와 다른 지표 */
-  score?: number | null;
+  /** 이 묶음에서 별점 준 완독 수 */
+  rated_count: number;
+  avg_rating: number | null;
+  /** 취향 점수 0~100 (확률 아님). percentage 와 다른 지표. 평가가 없으면 null */
+  score: number | null;
 }
 
+/** GET /statistics/preferences */
 export interface Preferences {
   completed_count: number;
+  rated_count: number;
   tag_assignment_count: number;
   partial: boolean;
-  rated_count?: number;
   categories: PreferenceGroup[];
   tags: (PreferenceGroup & { id: number })[];
 }
 
+/** 추천 한 권. reason 은 reasons[0] 과 같다(서버가 계산) */
 export interface RecommendationItem {
   book: BookSummary;
   reason: string;
-  reasons?: string[];
-  score?: number | null;
+  /** 1개 이상 */
+  reasons: string[];
+  /** 0~100. 인기 추천처럼 점수가 없으면 null */
+  score: number | null;
 }
 
 export interface Recommendations {
@@ -166,7 +172,7 @@ export interface Recommendations {
   items: RecommendationItem[];
 }
 
-/* ---- 아래는 명세 9~11장 확장 제안. features.ts 에서 켜기 전에는 부르지 않는다 ---- */
+/* ---- 아래는 명세 9~11장 확장 제안 (BE #48·#49·#52) ---- */
 
 /** GET·PUT /goals/yearly. 목표를 안 정했으면 target_count·achievement_percent 가 null */
 export interface YearlyGoal {

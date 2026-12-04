@@ -7,7 +7,7 @@ import { HalfStars, StarsText } from "@/components/HalfStars";
 import { ErrorNotice, PendingNote } from "@/components/Notice";
 import { api, ApiError } from "@/lib/api";
 import { FEATURES } from "@/lib/features";
-import { kstDate, kstYear, ratingWord, shortCategory } from "@/lib/format";
+import { authorText, kstDate, kstYear, ratingWord, shortCategory } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { type Load, useLoad } from "@/lib/useLoad";
 import type { LibraryItem, ReadingNote, ReadingStatus, Tag } from "@/lib/types";
@@ -149,7 +149,7 @@ export default function LibraryPage() {
                           <button type="button" className="pick-btn" aria-pressed={r === sel} onClick={() => setSelId(r.id)}>
                             {r.book?.title ?? `YES24 상품 ${r.yes24_item_id}`}
                           </button>
-                          <p className="small muted">{[r.book?.author ?? "도서 정보를 불러오지 못했어요", formatLabel(r.reading_format)].join(" · ")}</p>
+                          <p className="small muted">{r.book ? [authorText(r.book.author), formatLabel(r.reading_format)].join(" · ") : `도서 정보를 불러오지 못했어요 · ${formatLabel(r.reading_format)}`}</p>
                         </div>
                       </div>
                     </td>
@@ -292,7 +292,7 @@ function Editor({ item, onChanged, tags, reloadTags, onTagDeleted }: {
         <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
           <span className={`status-label ${it.status}`} style={{ alignSelf: "flex-start" }}>{STATUS_LABEL[it.status]}</span>
           <h2>{b?.title ?? `YES24 상품 ${it.yes24_item_id}`}</h2>
-          <p className="small muted">{b ? [b.author, shortCategory(b.category_name)].filter(Boolean).join(" · ") : "YES24에서 도서 정보를 불러오지 못했어요"}</p>
+          <p className="small muted">{b ? [authorText(b.author), shortCategory(b.category_name)].filter(Boolean).join(" · ") : "YES24에서 도서 정보를 불러오지 못했어요"}</p>
         </div>
       </div>
 
@@ -445,33 +445,45 @@ function Editor({ item, onChanged, tags, reloadTags, onTagDeleted }: {
   );
 }
 
-/** 확장 제안 /library/{id}/notes: 인상 깊은 문장 (FEATURES.notes 가 켜졌을 때만 부른다) */
+const NOTE_PAGE_SIZE = 10;
+
+/**
+ * /library/{id}/notes 인상 깊은 문장 (FEATURES.notes)
+ * - 최신순 10개씩, 이전·다음 쪽으로 넘긴다
+ * - 남기기 POST, 고치기 PATCH(바뀐 칸만 보내고, 쪽을 비우면 null 로 지운다), 지우기 DELETE(한 번 더 확인)
+ * - 바꾼 뒤에는 목록을 다시 받는다. 새로 남기면 첫 쪽으로, 마지막 하나를 지우면 앞쪽으로 간다
+ */
 function Notes({ item }: { item: LibraryItem }) {
   const toast = useToast();
+  const [pageNo, setPageNo] = useState(1);
   const [v, setV] = useState(0);
-  const [notes, reload] = useLoad(() => api.library.notes.list(item.id), [item.id], [v]);
+  const [notes, reload] = useLoad(() => api.library.notes.list(item.id, pageNo, NOTE_PAGE_SIZE), [item.id, pageNo], [v]);
   const [text, setText] = useState("");
   const [page, setPage] = useState("");
+  const [edit, setEdit] = useState<{ id: number; text: string; page: string } | null>(null);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const list: ReadingNote[] = notes.state === "ok" ? notes.data.items : [];
+  const data = notes.state === "ok" ? notes.data : null;
+  const list: ReadingNote[] = data?.items ?? [];
+  const lastPage = Math.max(1, data?.total_pages ?? 1);
 
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy) return;
-    const p = page.trim() ? Number(page) : null;
-    if (!text.trim()) return setError(new Error("문장을 적어 주세요"));
-    if (p != null && (!Number.isInteger(p) || p < 1 || (item.total_pages != null && p > item.total_pages))) {
-      return setError(new Error(item.total_pages ? `쪽은 1~${item.total_pages} 사이로 적어 주세요` : "쪽은 1 이상 숫자로 적어 주세요"));
+  /** 빈 쪽은 null. 숫자가 아니거나 범위를 벗어나면 안내 문구를 던진다 */
+  function parsePage(raw: string): number | null {
+    if (!raw.trim()) return null;
+    const p = Number(raw);
+    if (!Number.isInteger(p) || p < 1 || (item.total_pages != null && p > item.total_pages)) {
+      throw new Error(item.total_pages ? `쪽은 1~${item.total_pages} 사이로 적어 주세요` : "쪽은 1 이상 숫자로 적어 주세요");
     }
+    return p;
+  }
+
+  async function run(fn: () => Promise<void>) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      await api.library.notes.create(item.id, { text, page: p });
-      setText("");
-      setPage("");
-      setV((x) => x + 1);
-      toast("문장을 남겼어요");
+      await fn();
     } catch (err) {
       setError(err);
     } finally {
@@ -479,35 +491,106 @@ function Notes({ item }: { item: LibraryItem }) {
     }
   }
 
-  async function remove(n: ReadingNote) {
-    setError(null);
-    try {
-      await api.library.notes.remove(item.id, n.id);
-      setV((x) => x + 1);
-    } catch (err) {
-      setError(err);
-    }
+  function add(e: React.FormEvent) {
+    e.preventDefault();
+    run(async () => {
+      if (!text.trim()) throw new Error("문장을 적어 주세요");
+      await api.library.notes.create(item.id, { text, page: parsePage(page) });
+      setText("");
+      setPage("");
+      if (pageNo !== 1) setPageNo(1);
+      else setV((x) => x + 1);
+      toast("문장을 남겼어요");
+    });
+  }
+
+  function save(n: ReadingNote) {
+    if (!edit) return;
+    run(async () => {
+      if (!edit.text.trim()) throw new Error("문장을 적어 주세요");
+      const p = parsePage(edit.page);
+      const body: { text?: string; page?: number | null } = {};
+      if (edit.text.trim() !== n.text) body.text = edit.text;
+      if (p !== n.page) body.page = p;
+      if (Object.keys(body).length) {
+        await api.library.notes.update(item.id, n.id, body);
+        setV((x) => x + 1);
+        toast("문장을 고쳤어요");
+      }
+      setEdit(null);
+    });
+  }
+
+  function remove(n: ReadingNote) {
+    run(async () => {
+      try {
+        await api.library.notes.remove(item.id, n.id);
+      } catch (err) {
+        // 이미 지워졌으면(404) 목록만 새로 고친다
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      }
+      setConfirmId(null);
+      if (list.length === 1 && pageNo > 1) setPageNo(pageNo - 1);
+      else setV((x) => x + 1);
+      toast("문장을 지웠어요");
+    });
   }
 
   return (
     <details className="quotes">
-      <summary>인상 깊은 문장 {notes.state === "ok" ? notes.data.total_count : ""}</summary>
+      <summary>인상 깊은 문장 {data ? data.total_count : ""}</summary>
+      {notes.state === "loading" ? <p className="small muted">불러오는 중이에요…</p> : null}
       {notes.state === "error" ? <ErrorNotice error={notes.error} onRetry={reload} /> : null}
+      {data && !list.length && data.total_count === 0 ? <p className="small muted" style={{ paddingBottom: 12 }}>아직 남긴 문장이 없어요.</p> : null}
       {list.length ? (
         <ul>
           {list.map((n) => (
             <li key={n.id}>
-              {n.text}
-              {n.page != null ? <span>p.{n.page}</span> : null}
-              <button type="button" className="link danger" style={{ marginLeft: 8 }} onClick={() => remove(n)} aria-label="이 문장 지우기">지우기</button>
+              {edit?.id === n.id ? (
+                <form className="quote-form" onSubmit={(e) => { e.preventDefault(); save(n); }}>
+                  <label className="sr" htmlFor={`note-edit-${n.id}`}>문장 고치기</label>
+                  <input className="line" id={`note-edit-${n.id}`} name="text" maxLength={1000} value={edit.text} autoFocus
+                    onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
+                  <label className="sr" htmlFor={`note-edit-page-${n.id}`}>쪽 (비우면 지워요)</label>
+                  <input className="line" id={`note-edit-page-${n.id}`} name="page" type="number" inputMode="numeric" min={1} placeholder="쪽" value={edit.page}
+                    onChange={(e) => setEdit({ ...edit, page: e.target.value })} />
+                  <button className="btn sm ink" disabled={busy}>저장</button>
+                  <button type="button" className="link" disabled={busy} onClick={() => { setEdit(null); setError(null); }}>취소</button>
+                </form>
+              ) : (
+                <>
+                  {n.text}
+                  {n.page != null ? <span>p.{n.page}</span> : null}
+                  <span className="note-actions">
+                    {confirmId === n.id ? (
+                      <>
+                        <button type="button" className="link danger" disabled={busy} onClick={() => remove(n)}>정말 지우기</button>
+                        <button type="button" className="link" disabled={busy} onClick={() => setConfirmId(null)}>취소</button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" className="link" disabled={busy} onClick={() => { setEdit({ id: n.id, text: n.text, page: n.page != null ? String(n.page) : "" }); setConfirmId(null); setError(null); }} aria-label="이 문장 고치기">고치기</button>
+                        <button type="button" className="link danger" disabled={busy} onClick={() => { setConfirmId(n.id); setEdit(null); }} aria-label="이 문장 지우기">지우기</button>
+                      </>
+                    )}
+                  </span>
+                </>
+              )}
             </li>
           ))}
         </ul>
       ) : null}
+      {data && lastPage > 1 ? (
+        <nav className="note-pages" aria-label="문장 쪽 넘기기">
+          <button type="button" className="link" disabled={pageNo <= 1 || busy} onClick={() => setPageNo(pageNo - 1)}>‹ 이전</button>
+          <span className="mono small">{pageNo} / {lastPage}</span>
+          <button type="button" className="link" disabled={pageNo >= lastPage || busy} onClick={() => setPageNo(pageNo + 1)}>다음 ›</button>
+        </nav>
+      ) : null}
       <form className="quote-form" onSubmit={add}>
         <label className="sr" htmlFor="note-text">문장</label>
         <input className="line" id="note-text" name="text" maxLength={1000} placeholder="기억하고 싶은 문장" value={text} onChange={(e) => setText(e.target.value)} />
-        <label className="sr" htmlFor="note-page">쪽</label>
+        <label className="sr" htmlFor="note-page">쪽 (적지 않아도 돼요)</label>
         <input className="line" id="note-page" name="page" type="number" inputMode="numeric" min={1} placeholder="쪽" value={page} onChange={(e) => setPage(e.target.value)} />
         <button className="btn sm" disabled={busy}>남기기</button>
       </form>
