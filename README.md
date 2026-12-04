@@ -37,22 +37,24 @@ npm run dev                  # http://localhost:3000
 | 화면 | 경로 | 쓰는 API |
 |---|---|---|
 | 로그인·가입 | `/login` | `POST /auth/login`, `POST /auth/register`, `GET /users/me` |
-| 홈 | `/` | `GET /library`(올해 완독은 `finished_year`), `GET /statistics/summary`, `PATCH /library/{id}`, `POST /library/{id}/sessions`, `GET /recommendations` |
+| 홈 | `/` | `GET /library`(올해 완독은 `finished_year`), `GET /statistics/summary`, `GET /statistics/activity`, `GET·PUT /goals/yearly`, `PATCH /library/{id}`, `POST /library/{id}/sessions`, `GET /recommendations` |
 | 책 찾기 | `/search` | `GET /books/search`, `GET /books/categories`, `GET /books/bestsellers`, `GET /books/{item_id}`, `POST /library`(독서 형태 선택 가능) |
-| 내 서재 | `/library` | `GET /library`(`tag_id`, `finished_year`, `finished_month`), `GET /statistics/summary`, `PATCH /library/{id}`, `PATCH .../progress`, `PATCH .../format`, `PUT .../review`, `PUT .../tags`, `DELETE /library/{id}`, `GET·POST·DELETE /tags` |
-| 취향 | `/taste` | `GET /statistics/yearly`, `GET /statistics/monthly`, `GET /statistics/summary`, (예정) `GET /statistics/preferences` |
+| 내 서재 | `/library` | `GET /library`(`tag_id`, `finished_year`, `finished_month`), `GET /statistics/summary`, `PATCH /library/{id}`, `PATCH .../progress`, `PATCH .../format`, `PUT .../review`, `PUT .../tags`, `DELETE /library/{id}`, `GET·POST·DELETE /tags`, `GET·POST·PATCH·DELETE /library/{id}/notes` |
+| 취향 | `/taste` | `GET /statistics/yearly`, `GET /statistics/monthly`, `GET /statistics/summary`, `GET /statistics/preferences` |
 | 추천 | `/picks` | `GET /recommendations`, `POST /library` |
 
-### 백엔드 구현 상태 (FE API 연동 명세 v0.3 · BE develop `071b3f3` 기준)
-- **연결됨 (23개):** 인증, 내 정보, 도서 통합 검색(종이책·전자책)·분류·베스트셀러·상세, 서재 추가·목록(태그·완독 시기 거르기)·상세·상태 변경·삭제, 누적 쪽수 정정, 오늘 읽은 쪽수(`POST /library/{id}/sessions`), 독서 형태, 별점·감상, 태그(목록·만들기·지우기·책에 붙이기), 통계(월별·연간·요약)
-- **예정:** 취향 분석(`/statistics/preferences`), 추천
-- **확장 제안 (타입·화면만 준비, 꺼 둠):** 연간 목표(`/goals/yearly`), 독서 활동(`/statistics/activity`), 인상 깊은 문장(`/library/{id}/notes`), 취향 점수·추천 이유(`score`, `reasons`)
+### 백엔드 구현 상태 (FE API 연동 명세 v0.3 · BE develop `f6d2567` 기준)
+- **연결됨 (32개):** 인증, 내 정보, 도서 통합 검색(종이책·전자책)·분류·베스트셀러·상세, 서재 추가·목록(태그·완독 시기 거르기)·상세·상태 변경·삭제, 누적 쪽수 정정, 오늘 읽은 쪽수(`POST /library/{id}/sessions`), 독서 형태, 별점·감상, 태그(목록·만들기·지우기·책에 붙이기), 통계(월별·연간·요약·독서 활동), 취향 분석(`/statistics/preferences`), 추천(`/recommendations`), 연간 목표(`/goals/yearly` 조회·저장), 인상 깊은 문장(`/library/{id}/notes` 목록·남기기·고치기·지우기)
 
-예정 기능은 `src/lib/features.ts` 의 상태표로 관리합니다. 값이 `false` 면 API를 부르지 않고 화면에 '준비 중'만 짧게 보여 주고(API 경로는 화면에 적지 않음), BE에 병합되면 `true` 로 바꾸면 됩니다. 404·405 응답만 보고 "없는 API"라고 짐작하지 않습니다 (없는 기록도 404이기 때문).
-- 통계(`statistics`)와 취향 분석(`preferences`)은 따로 켭니다 → 지금 취향 화면은 연간·월별 완독과 평균 별점만 보이고, 분야·태그 취향은 '준비 중'
-- 추천 화면·홈 '다음 한 권' → 내 서재에 없는 국내도서 베스트셀러로 대신 보여 줌 (맞춤 추천이 아니라고 안내)
-- 태그(`tags`, 켜짐) → 한 책에 최대 20개, 태그 정리(지우기 확인), 서재 목록 태그 거르기. 같은 이름(대소문자 무시 등 서버 기준)은 409 → 있는 태그를 고르고, 못 찾으면 '이미 있어요' 안내
-- 확장 제안(`goals`, `activity`, `notes`, `tasteScore`) → 켜면 홈 목표·연속 기록, 서재 메모, 취향 점수·추천 이유가 나타남. 점수가 `null` 이면 0점이 아니라 '평가 없음'
+기능 켜기·끄기는 `src/lib/features.ts` 의 상태표로 관리합니다. 지금은 모두 `true` 입니다. 값을 `false` 로 바꾸면 API를 부르지 않고 화면에 '준비 중'만 짧게 보여 줍니다(API 경로는 화면에 적지 않음). 404·405 응답만 보고 "없는 API"라고 짐작하지 않습니다 (없는 기록도 404이기 때문).
+- 취향(`preferences`, `tasteScore`) → 분야·태그 비율과 취향 점수(0~100, 확률 아님). 분류를 못 찾은 책 묶음(`UNKNOWN`)은 '알 수 없음'으로 보이고, 대표 분야는 분류를 아는 책 중에서 고릅니다. 점수가 `null` 이면 0점이 아니라 '평가 없음', 별점 준 완독이 3권 미만이면 점수 대신 안내
+- 추천(`recommendations`) → `PREFERENCE`(별점 준 분야·태그로 고름, 모자란 자리는 서버가 베스트셀러로 채움)·`POPULAR`(인기 책)을 서버 응답 그대로 보여 주고, 고른 이유(`reasons`)와 점수(`score`, 없으면 숨김)를 표시. 실패하면 오류와 '다시 시도'만 보이고 화면에서 베스트셀러로 대신 채우지 않습니다 (가짜 응답과 섞지 않음). `partial` 이면 '일부 책 정보를 못 불러왔다'고 안내
+- 태그(`tags`) → 한 책에 최대 20개, 태그 정리(지우기 확인), 서재 목록 태그 거르기. 같은 이름(대소문자 무시 등 서버 기준)은 409 → 있는 태그를 고르고, 못 찾으면 '이미 있어요' 안내
+- 연간 목표(`goals`) → 서버에 계정별로 저장하고 달성률은 서버 값(`achievement_percent`)을 씁니다. 완독 권수가 바뀌면 다시 받아 맞춥니다. 목표를 못 불러오면 덮어쓰지 않게 '목표 바꾸기'를 숨깁니다
+- 독서 활동(`activity`) → 홈에 연속 기록·최장 기록·최근 7일 읽은 쪽수(KST)
+- 인상 깊은 문장(`notes`) → 최신순 10개씩 이전·다음 쪽, 남기기·고치기(바뀐 칸만 보내고, 쪽을 비우면 지움)·지우기(한 번 더 확인). 쪽은 비워도 되고, 책 쪽수를 넘으면 미리 안내
+
+저자가 비어 있는 책은 '저자 미상'으로, 책 정보 자체를 YES24에서 못 불러온 책(`book: null`)은 '도서 정보를 불러오지 못했어요'로 따로 보여 줍니다.
 
 독서 형태는 종이책·전자책·오디오북·미지정 네 가지 중 고르고, YES24 상품 유형(전자책 상품 표시)과는 따로 둡니다.
 
@@ -67,7 +69,7 @@ npm run dev                  # http://localhost:3000
 - 감상은 적은 그대로 보내고, 공백뿐이면 `null` 로 보냅니다.
 
 ### 명세에 없어서 프런트에서만 처리하는 것
-- **올해 목표 권수**: 서버 목표 API(`goals`)를 켜기 전에는 브라우저 `localStorage`(`readpalette.yearlyGoal.{사용자 id}.{연도}`)에 계정·연도별로 저장하고, 화면에 '이 기기에만 저장'이라고 밝힙니다.
+- **올해 목표 권수**: 서버(`/goals/yearly`)에 저장합니다. `goals` 를 끄면 브라우저 `localStorage`(`readpalette.yearlyGoal.{사용자 id}.{연도}`)에 계정·연도별로 저장하고, 화면에 '이 기기에만 저장'이라고 밝힙니다.
 
 ## 폴더 구조
 

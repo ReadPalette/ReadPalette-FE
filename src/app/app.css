@@ -322,6 +322,9 @@ details.quotes li span { font: 12px var(--mono); color: var(--muted); margin-lef
 .quote-form { display: flex; gap: 8px; padding-bottom: 14px; }
 .quote-form input[name="text"] { flex: 1; min-width: 0; }
 .quote-form input[name="page"] { width: 64px; }
+details.quotes li .note-actions { display: inline-flex; gap: 10px; margin-left: 10px; font-family: var(--sans, inherit); }
+details.quotes li .quote-form { padding: 4px 0; }
+.note-pages { display: flex; align-items: center; justify-content: center; gap: 16px; padding-bottom: 12px; }
 .actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 
 /* ---------- 취향 ---------- */

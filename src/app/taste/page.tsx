@@ -6,14 +6,14 @@ import { ErrorNotice, Pending } from "@/components/Notice";
 import { api } from "@/lib/api";
 import { FEATURES } from "@/lib/features";
 import { useUser } from "@/lib/auth";
-import { josa, kstYear, pad2, shortCategory } from "@/lib/format";
+import { josa, kstYear, pad2, preferenceName, UNKNOWN_CATEGORY } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import type { PreferenceGroup } from "@/lib/types";
 
 /**
  * 취향 리포트
  * - 독서 통계(FEATURES.statistics): GET /statistics/yearly(달마다 완독), /monthly(고른 달의 날짜별), /summary(평균 별점·별점 준 책)
- * - 취향 분석(FEATURES.preferences): GET /statistics/preferences (분야·태그 비율). 아직 BE에 없어 '준비 중'
+ * - 취향 분석(FEATURES.preferences): GET /statistics/preferences (분야·태그 비율, 취향 점수)
  */
 export default function TastePage() {
   const user = useUser();
@@ -151,11 +151,12 @@ function TasteReport() {
     );
   }
 
-  // 확장 제안: 별점 준 완독이 3권 미만이면 점수 대신 안내 (rated_count 가 없으면 아직 확장 전)
-  const scoreOn = FEATURES.tasteScore && prefs.rated_count != null;
-  const fewRatings = scoreOn && (prefs.rated_count ?? 0) < 3;
-  const top = prefs.categories[0];
-  const topName = shortCategory(top?.name ?? null) ?? "책";
+  // 별점 준 완독이 3권 미만이면 점수 대신 안내 (BE 추천도 3권부터 취향으로 고른다)
+  const scoreOn = FEATURES.tasteScore;
+  const fewRatings = scoreOn && prefs.rated_count < 3;
+  // 대표 분야는 분류를 아는 책 중에서. 모두 '알 수 없음'이면 분야 문장을 빼고 권수만
+  const top = prefs.categories.find((c) => c.name.toUpperCase() !== UNKNOWN_CATEGORY);
+  const topName = top ? preferenceName(top.name) : null;
   const topTag = prefs.tags[0];
 
   return (
@@ -164,13 +165,19 @@ function TasteReport() {
         <div className="head">
           <div>
             <p className="kicker">취향 리포트 · 완독 {prefs.completed_count}권 기준</p>
-            <h1 className="h1"><mark>{topName}</mark>{josa(topName, "을", "를")} 가장 많이 읽는 독자</h1>
-            <p className="stand">{user.nickname}님이 완독한 책의 {top?.percentage ?? 0}%가 {topName}이에요.</p>
+            {top && topName ? (
+              <>
+                <h1 className="h1"><mark>{topName}</mark>{josa(topName, "을", "를")} 가장 많이 읽는 독자</h1>
+                <p className="stand">{user.nickname}님이 완독한 책의 {top.percentage}%가 {topName}{josa(topName, "이에요", "예요")}.</p>
+              </>
+            ) : (
+              <h1 className="h1">{user.nickname}님은 {prefs.completed_count}권을 완독했어요</h1>
+            )}
           </div>
         </div>
         <dl className="facts">
           <div><dt>전체 완독</dt><dd>{prefs.completed_count}권</dd></div>
-          <div><dt>대표 분야</dt><dd>{topName}</dd></div>
+          <div><dt>대표 분야</dt><dd>{topName ?? "—"}</dd></div>
           <div><dt>대표 태그</dt><dd>{topTag ? `#${topTag.name}` : "—"}</dd></div>
           <div><dt>태그 붙인 수</dt><dd>{prefs.tag_assignment_count}</dd></div>
         </dl>
@@ -183,9 +190,9 @@ function TasteReport() {
             {prefs.categories.slice(0, 8).map((c, i) => (
               <li key={c.name}>
                 <span className="r">{pad2(i + 1)}</span>
-                <b>{shortCategory(c.name) ?? c.name}</b>
+                <b>{preferenceName(c.name)}{scoreOn && !fewRatings ? <Score g={c} /> : null}</b>
                 <div className="track thick"><span style={{ width: `${c.percentage}%` }} /></div>
-                <span className="v">{c.percentage}%{scoreOn && !fewRatings ? <Score g={c} /> : null}</span>
+                <span className="v">{c.percentage}%</span>
               </li>
             ))}
           </ol>
@@ -198,9 +205,9 @@ function TasteReport() {
               {prefs.tags.slice(0, 8).map((t, i) => (
                 <li key={t.id}>
                   <span className="r">{pad2(i + 1)}</span>
-                  <b>#{t.name}</b>
+                  <b>#{t.name}{scoreOn && !fewRatings ? <Score g={t} /> : null}</b>
                   <div className="track thick"><span style={{ width: `${t.percentage}%` }} /></div>
-                  <span className="v">{t.percentage}%{scoreOn && !fewRatings ? <Score g={t} /> : null}</span>
+                  <span className="v">{t.percentage}%</span>
                 </li>
               ))}
             </ol>
@@ -217,10 +224,9 @@ function TasteReport() {
 
 /** 취향 점수(확률 아님). 평가가 없는 분야는 null → 0점이 아니라 '평가 없음' */
 function Score({ g }: { g: PreferenceGroup }) {
-  if (g.score === undefined) return null;
   return (
-    <small className="muted" style={{ display: "block", fontWeight: 400 }}>
-      {g.score == null ? "평가 없음" : `점수 ${g.score}${g.avg_rating != null ? ` · ★${g.avg_rating}` : ""}`}
+    <small className="muted" style={{ display: "block", fontWeight: 400, fontSize: 12 }}>
+      {g.score == null ? "평가 없음" : `취향 점수 ${g.score} · 평균 ★${g.avg_rating ?? "—"}`}
     </small>
   );
 }
