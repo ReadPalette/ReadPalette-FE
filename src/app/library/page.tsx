@@ -463,7 +463,9 @@ function Notes({ item }: { item: LibraryItem }) {
   const [edit, setEdit] = useState<{ id: number; text: string; page: string } | null>(null);
   const [confirmId, setConfirmId] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
+  // busy 는 버튼 비활성화·표시용. 화면에 반영되기 전 연속 제출은 inFlight(ref)로 바로 막는다
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const data = notes.state === "ok" ? notes.data : null;
   const list: ReadingNote[] = data?.items ?? [];
   const lastPage = Math.max(1, data?.total_pages ?? 1);
@@ -478,8 +480,10 @@ function Notes({ item }: { item: LibraryItem }) {
     return p;
   }
 
+  /** 남기기·고치기·지우기를 한 번에 하나만. 끝나거나 실패하면 잠금을 푼다 (같은 내용을 일부러 다시 남기는 건 막지 않는다) */
   async function run(fn: () => Promise<void>) {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -487,6 +491,7 @@ function Notes({ item }: { item: LibraryItem }) {
     } catch (err) {
       setError(err);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
