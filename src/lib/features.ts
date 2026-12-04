@@ -24,6 +24,11 @@ export const FEATURES = {
   notes: true,
   /** 취향 점수(score)·추천 이유(reasons) 보여 주기. BE 응답에 항상 들어 있다 (BE #50·#51) */
   tasteScore: true,
+  /**
+   * PATCH /library/{id}/reading-period 독서 기간 고치기 (FE #27, BE #54 제안).
+   * BE 미구현: 꺼져 있으면 날짜 입력·검사까지만 되고 저장 버튼은 막는다
+   */
+  readingPeriod: false,
 } as const;
 
 export type Feature = keyof typeof FEATURES;

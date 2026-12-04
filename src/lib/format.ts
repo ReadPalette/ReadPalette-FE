@@ -19,6 +19,24 @@ export function kstDate(iso: string | null) {
   return `${m}월 ${day}일`;
 }
 
+/** ISO 일시(또는 Date) → KST 기준 "YYYY-MM-DD". 날짜 입력칸 값과 같은 모양 */
+export function kstYmd(iso: string | Date = new Date()) {
+  // en-CA 는 YYYY-MM-DD 로 찍는다. timeZone 을 주므로 브라우저 시간대와 상관없이 KST 날짜가 나온다
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+}
+
+/** "2026-12-04" → "2026.12.04" (Date 로 바꾸지 않고 글자만 바꾼다: 하루 밀림 방지) */
+export const dotDate = (ymd: string) => ymd.replaceAll("-", ".");
+
+/** "YYYY-MM-DD" 모양이고 실제로 있는 날짜인지 (2월 30일, 평년 2월 29일 등은 false) */
+export function isRealYmd(s: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return y >= 1 && t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+}
+
 /** KST 기준 연도 */
 export function kstYear(iso: string | Date = new Date()) {
   return Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date(iso)));

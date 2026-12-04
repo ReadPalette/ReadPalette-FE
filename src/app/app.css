@@ -305,6 +305,13 @@ input.line::placeholder, textarea.line::placeholder { color: var(--muted); }
 .page-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .page-in input { width: 96px; min-width: 0; min-height: 36px; }
 .page-in span, .page-in .btn { white-space: nowrap; flex: none; }
+.period-view { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.period-in { display: flex; flex-direction: column; gap: 10px; padding: 6px 0; }
+.period-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
+.period-fields label { display: flex; flex-direction: column; gap: 2px; }
+.period-fields input { width: 150px; min-height: 36px; font-family: var(--mono, monospace); }
+.period-now { padding-bottom: 8px; }
+.period-err { color: var(--err); }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > label, .field > .flabel { font-size: 13px; font-weight: 700; }
 .star-in { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
