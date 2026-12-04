@@ -141,9 +141,9 @@ export const api = {
   categories: () => request<{ items: Category[] }>("GET", "/books/categories", { auth: false }),
   bestsellers: (category_id = "001", page = 1, page_size = 20) =>
     request<PageList<BookSummary>>("GET", "/books/bestsellers", { query: { category_id, page, page_size }, auth: false }),
-  /** 분야 트리 (BE #56 협의안, 미구현 → FEATURES.categoryTree) */
+  /** 분야 트리 (BE #56·#57, FEATURES.categoryTree). 인증 없음 */
   categoryTree: () => request<CategoryTreeResponse>("GET", "/books/category-tree", { auth: false }),
-  /** 트리 노드의 인기 도서. cursor 는 서버가 준 값을 그대로 넘긴다 (첫 조회는 생략) */
+  /** 트리 노드의 인기 도서 (limit 1~50). cursor 는 서버가 준 값을 그대로 넘긴다 (첫 조회는 생략) */
   categoryBooks: (nodeId: string, cursor: string | null = null, limit = 20) =>
     request<CategoryBrowseResponse>("GET", `/books/category-tree/${encodeURIComponent(nodeId)}/bestsellers`, {
       query: { limit, cursor: cursor ?? undefined },

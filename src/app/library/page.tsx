@@ -68,6 +68,18 @@ export default function LibraryPage() {
   const sel = items.find((r) => r.id === selId) ?? items[0] ?? null;
   const all = summary.state === "ok" ? STATUS_ORDER.reduce((a, s) => a + summary.data.status_counts[s], 0) : null;
   const thisYear = kstYear();
+  // 완독 시기 연도: 최근 10년 + 실제 완독 기록이 있는 해 (독서 기간을 오래전으로 고친 책도 거를 수 있게)
+  const [finYears] = useLoad(
+    () => (tab === "COMPLETED"
+      ? api.library.all({ status: "COMPLETED", sort: "finished_desc" }).then((r) => r.items.flatMap((it) => (it.finished_at ? [kstYear(it.finished_at)] : [])))
+      : Promise.resolve([] as number[])),
+    [tab === "COMPLETED"], [version],
+  );
+  const yearOptions = [...new Set([
+    ...Array.from({ length: 10 }, (_, i) => thisYear - i),
+    ...(finYears.state === "ok" ? finYears.data : []),
+    ...(finYear != null ? [finYear] : []),
+  ])].sort((a, b) => b - a);
 
   return (
     <>
@@ -100,7 +112,7 @@ export default function LibraryPage() {
           <label htmlFor="fin-y" className="small">완독 시기</label>
           <select id="fin-y" value={finYear ?? ""} onChange={(e) => { const v = e.target.value ? Number(e.target.value) : null; setFinYear(v); if (v == null) setFinMonth(null); setSelId(null); setPageCount(1); }}>
             <option value="">전체</option>
-            {Array.from({ length: 10 }, (_, i) => thisYear - i).map((y) => <option key={y} value={y}>{y}년</option>)}
+            {yearOptions.map((y) => <option key={y} value={y}>{y}년</option>)}
           </select>
           <select aria-label="완독한 달" value={finMonth ?? ""} disabled={finYear == null} onChange={(e) => { setFinMonth(e.target.value ? Number(e.target.value) : null); setSelId(null); setPageCount(1); }}>
             <option value="">모든 달</option>

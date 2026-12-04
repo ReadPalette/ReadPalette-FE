@@ -43,8 +43,8 @@ npm run dev                  # http://localhost:3000
 | 취향 | `/taste` | `GET /statistics/yearly`, `GET /statistics/monthly`, `GET /statistics/summary`, `GET /statistics/preferences` |
 | 추천 | `/picks` | `GET /recommendations`, `POST /library` |
 
-### 백엔드 구현 상태 (FE API 연동 명세 v0.3 · BE develop `4312e0d` 기준)
-- **연결됨 (33개):** 인증, 내 정보, 도서 통합 검색(종이책·전자책)·분류·베스트셀러·상세, 서재 추가·목록(태그·완독 시기 거르기)·상세·상태 변경·삭제, 누적 쪽수 정정, 독서 기간 수정(`PATCH /library/{id}/reading-period`), 오늘 읽은 쪽수(`POST /library/{id}/sessions`), 독서 형태, 별점·감상, 태그(목록·만들기·지우기·책에 붙이기), 통계(월별·연간·요약·독서 활동), 취향 분석(`/statistics/preferences`), 추천(`/recommendations`), 연간 목표(`/goals/yearly` 조회·저장), 인상 깊은 문장(`/library/{id}/notes` 목록·남기기·고치기·지우기)
+### 백엔드 구현 상태 (FE API 연동 명세 v0.3 · BE develop `db9c77d` 기준)
+- **연결됨 (35개):** 인증, 내 정보, 도서 통합 검색(종이책·전자책)·분류·베스트셀러·상세, 계층형 분야 트리(`GET /books/category-tree`)·분야별 인기 도서(`GET /books/category-tree/{node_id}/bestsellers`), 서재 추가·목록(태그·완독 시기 거르기)·상세·상태 변경·삭제, 누적 쪽수 정정, 독서 기간 수정(`PATCH /library/{id}/reading-period`), 오늘 읽은 쪽수(`POST /library/{id}/sessions`), 독서 형태, 별점·감상, 태그(목록·만들기·지우기·책에 붙이기), 통계(월별·연간·요약·독서 활동), 취향 분석(`/statistics/preferences`), 추천(`/recommendations`), 연간 목표(`/goals/yearly` 조회·저장), 인상 깊은 문장(`/library/{id}/notes` 목록·남기기·고치기·지우기)
 
 기능 켜기·끄기는 `src/lib/features.ts` 의 상태표로 관리합니다. 지금은 모두 `true` 입니다. 값을 `false` 로 바꾸면 API를 부르지 않고 화면에 '준비 중'만 짧게 보여 줍니다(API 경로는 화면에 적지 않음). 404·405 응답만 보고 "없는 API"라고 짐작하지 않습니다 (없는 기록도 404이기 때문).
 - 취향(`preferences`, `tasteScore`) → 분야·태그 비율과 취향 점수(0~100, 확률 아님). 분류를 못 찾은 책 묶음(`UNKNOWN`)은 '알 수 없음'으로 보이고, 대표 분야는 분류를 아는 책 중에서 고릅니다. 점수가 `null` 이면 0점이 아니라 '평가 없음', 별점 준 완독이 3권 미만이면 점수 대신 안내
@@ -52,7 +52,7 @@ npm run dev                  # http://localhost:3000
 - 태그(`tags`) → 한 책에 최대 20개, 태그 정리(지우기 확인), 서재 목록 태그 거르기. 같은 이름(대소문자 무시 등 서버 기준)은 409 → 있는 태그를 고르고, 못 찾으면 '이미 있어요' 안내
 - 연간 목표(`goals`) → 서버에 계정별로 저장하고 달성률은 서버 값(`achievement_percent`)을 씁니다. 완독 권수가 바뀌면 다시 받아 맞춥니다. 목표를 못 불러오면 덮어쓰지 않게 '목표 바꾸기'를 숨깁니다
 - 독서 활동(`activity`) → 홈에 연속 기록·최장 기록·최근 7일 읽은 쪽수(KST)
-- 분야 트리(`categoryTree`, 꺼짐) → 켜지면 `GET /books/category-tree` 와 노드별 커서 조회를 씁니다. 꺼져 있으면 기존 `GET /books/categories` 를 경로(`>`)로 묶은 트리와 기존 베스트셀러를 씁니다. 개발 서버에서 `/search?fixture=category-tree` 로 열면 예시 데이터로 화면만 점검할 수 있습니다 (배포 빌드에서는 동작하지 않음)
+- 분야 트리(`categoryTree`) → `GET /books/category-tree` 의 깊이 그대로 보여 주고, 고른 분야는 커서로 '더 보기'를 합니다. 순위 번호는 붙이지 않습니다(여러 분류를 섞은 목록일 수 있어서). 하위도 없고 조회도 안 되는 분야는 '조회 불가'로만 표시합니다. 끄면 기존 `GET /books/categories` 를 경로(`>`)로 묶은 트리와 기존 베스트셀러를 씁니다. 개발 서버에서 `/search?fixture=category-tree` 로 열면 예시 데이터로 화면만 점검할 수 있습니다 (배포 빌드에서는 동작하지 않음)
 - 인상 깊은 문장(`notes`) → 최신순 10개씩 이전·다음 쪽, 남기기·고치기(바뀐 칸만 보내고, 쪽을 비우면 지움)·지우기(한 번 더 확인). 쪽은 비워도 되고, 책 쪽수를 넘으면 미리 안내
 
 저자가 비어 있는 책은 '저자 미상'으로, 책 정보 자체를 YES24에서 못 불러온 책(`book: null`)은 '도서 정보를 불러오지 못했어요'로 따로 보여 줍니다.

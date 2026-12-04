@@ -1,5 +1,5 @@
 /**
- * 백엔드 구현 상태표 (FE API 연동 명세 v0.3, BE develop 4312e0d 기준)
+ * 백엔드 구현 상태표 (FE API 연동 명세 v0.3, BE develop db9c77d 기준, 업무 API 35개)
  *
  * - false 인 기능은 API를 부르지 않고 화면에 '준비 중'으로 보여 준다.
  * - 404/405 응답만 보고 "아직 없는 API"라고 짐작하지 않는다 (없는 기록도 404 NOT_FOUND 이기 때문).
@@ -30,10 +30,10 @@ export const FEATURES = {
    */
   readingPeriod: true,
   /**
-   * GET /books/category-tree, GET /books/category-tree/{node_id}/bestsellers 계층형 장르 탐색 (FE #28, BE #56 협의안).
-   * BE 미구현: 꺼져 있으면 기존 GET /books/categories 를 경로(">")로 묶어 트리로 보여 주고 기존 베스트셀러를 부른다
+   * GET /books/category-tree, GET /books/category-tree/{node_id}/bestsellers 계층형 장르 탐색 (FE #28, BE #57 병합).
+   * 꺼지면 기존 GET /books/categories 를 경로(">")로 묶어 트리로 보여 주고 기존 베스트셀러를 부른다
    */
-  categoryTree: false,
+  categoryTree: true,
 } as const;
 
 export type Feature = keyof typeof FEATURES;

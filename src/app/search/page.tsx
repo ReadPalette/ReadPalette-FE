@@ -39,7 +39,7 @@ function mergeBooks(prev: BookSummary[], next: BookSummary[]) {
  * 책 찾기
  * - 검색어가 있으면 GET /books/search (종이책·전자책 통합)
  * - '전체'는 기존 국내도서 기본 베스트셀러 GET /books/bestsellers?category_id=001
- * - 분야 트리: FEATURES.categoryTree 가 켜지면 GET /books/category-tree + 노드별 커서 조회(BE #56),
+ * - 분야 트리: FEATURES.categoryTree 가 켜지면 GET /books/category-tree + 노드별 커서 조회(BE #57),
  *   꺼져 있으면 GET /books/categories 를 경로로 묶은 트리 + 기존 GET /books/bestsellers
  * - 상세 GET /books/{item_id}, 담기 POST /library
  */
@@ -95,9 +95,11 @@ export default function SearchPage() {
   const gen = useRef(0);
   const bGen = useRef(0);
   const bMoreLock = useRef(false); // 더 보기 연속 클릭 막기 (state 반영 전에도 바로 잠근다)
+  const moreLock = useRef(false); // 쪽 번호 방식 '더 보기'도 같은 방식으로 잠근다
 
   function reset(nextQ: string, nextNode = nodeId) {
     gen.current += 1;
+    moreLock.current = false; // 새 조건의 첫 '더 보기'를 이전 요청이 막지 않게
     setSearchNo(gen.current);
     setPages([]);
     setSelId(null);
@@ -145,7 +147,8 @@ export default function SearchPage() {
   }
 
   async function more() {
-    if (!last || moreBusy) return;
+    if (!last || moreLock.current) return;
+    moreLock.current = true;
     const my = gen.current;
     setMoreBusy(true);
     setMoreError(null);
@@ -155,15 +158,20 @@ export default function SearchPage() {
     } catch (err) {
       if (gen.current === my) setMoreError(err);
     } finally {
-      if (gen.current === my) setMoreBusy(false);
+      // 그 사이 조건이 바뀌었으면 새 조건의 잠금은 건드리지 않는다
+      if (gen.current === my) {
+        moreLock.current = false;
+        setMoreBusy(false);
+      }
     }
   }
 
   /** 분야 고르기 (null = 전체). 검색 상태는 지운다 */
   function choose(n: CategoryTreeNode | null) {
     const id = n?.id ?? null;
-    const failed = treeOn && n ? browse?.nodeId === id && browse.status === "error" : first.state === "error";
-    if (!q && id === nodeId && !failed) return; // 같은 분야를 다시 누르면 다시 부르지 않는다 (실패했을 때만 재시도)
+    // 같은 분야를 다시 눌러도 결과가 이미 있으면 다시 부르지 않는다 (결과가 없거나 실패했을 때만 부른다)
+    const needsLoad = treeOn && n ? !(browse?.nodeId === id && browse.status !== "error") : first.state === "error";
+    if (!q && id === nodeId && !needsLoad) return;
     setInput("");
     reset("", id);
     if (treeOn && n) {
@@ -176,9 +184,17 @@ export default function SearchPage() {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    const nextQ = input.trim();
+    if (!nextQ) {
+      // 빈 검색어(공백만 포함): 검색 중이었으면 분야 목록으로 돌아가고, 아니면 보던 분야를 그대로 둔다
+      setInput("");
+      if (q) backToBrowse();
+      else if (treeOn && nodeId && !(browse?.nodeId === nodeId && browse.status !== "error")) void browseFirst(nodeId);
+      return;
+    }
     bGen.current += 1;
     setBrowse(null);
-    reset(input.trim());
+    reset(nextQ);
   }
 
   function backToBrowse() {
@@ -308,7 +324,7 @@ export default function SearchPage() {
   );
 }
 
-/** 장르 탐색 오류 문구 (BE #56 협의안의 상태 코드 기준) */
+/** 장르 탐색 오류 문구 (BE #57 상태 코드 기준) */
 function browseErrorText(err: unknown) {
   if (!(err instanceof ApiError)) return errorText(err);
   switch (err.status) {
