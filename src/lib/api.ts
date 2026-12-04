@@ -155,7 +155,7 @@ export const api = {
     setFormat: (id: number, reading_format: ReadingFormat | null) =>
       request<LibraryItem>("PATCH", `/library/${id}/format`, { body: { reading_format } }),
     /**
-     * 독서 기간(시작일·완독일) 고치기 (BE #54 제안 계약, FEATURES.readingPeriod).
+     * 독서 기간(시작일·완독일) 고치기 (BE #54·#55, FEATURES.readingPeriod).
      * 날짜는 KST "YYYY-MM-DD". 바뀐 칸만 보내고 null 은 보내지 않는다
      */
     setPeriod: (id: number, body: { started_date?: string; finished_date?: string }) =>

@@ -173,7 +173,8 @@ export default function LibraryPage() {
           ) : null}
         </div>
         {sel ? (
-          <Editor key={sel.id} item={sel} onChanged={refresh} tags={tags} reloadTags={reloadTags}
+          // 저장 뒤 목록 순서가 바뀌어도(예: 완독일 수정) 보던 책을 계속 보여 준다. 그 사이 다른 책을 골랐다면 그대로 둔다
+          <Editor key={sel.id} item={sel} onChanged={() => { setSelId((cur) => cur ?? sel.id); refresh(); }} tags={tags} reloadTags={reloadTags}
             onTagDeleted={(id) => { if (tagFilter === id) setTagFilter(null); }} />
         ) : null}
       </div>
@@ -187,7 +188,9 @@ type PeriodBody = { started_date?: string; finished_date?: string };
 function periodProblem(status: ReadingStatus, start: string, finish: string, today: string): string | null {
   const needFinish = status === "COMPLETED";
   if (!start || (needFinish && !finish)) return needFinish ? "시작일과 완독일을 모두 골라 주세요" : "시작일을 골라 주세요";
-  if (!isRealYmd(start) || (needFinish && !isRealYmd(finish))) return "날짜를 다시 확인해 주세요";
+  // 서버 저장 범위(KST 1000-01-02 이후)를 벗어난 날짜도 여기서 막는다
+  const ok = (d: string) => isRealYmd(d) && d >= "1000-01-02";
+  if (!ok(start) || (needFinish && !ok(finish))) return "날짜를 다시 확인해 주세요";
   if (start > today || (needFinish && finish > today)) return "오늘 이후 날짜는 고를 수 없어요";
   // "YYYY-MM-DD" 글자 비교 = 날짜 비교. 같은 날은 허용
   if (needFinish && finish < start) return "완독일은 시작일보다 빠를 수 없어요";
