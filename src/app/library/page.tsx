@@ -7,7 +7,7 @@ import { HalfStars, StarsText } from "@/components/HalfStars";
 import { ErrorNotice, PendingNote } from "@/components/Notice";
 import { api, ApiError } from "@/lib/api";
 import { FEATURES } from "@/lib/features";
-import { authorText, kstDate, kstYear, ratingWord, shortCategory } from "@/lib/format";
+import { authorText, dotDate, isRealYmd, kstDate, kstYear, kstYmd, ratingWord, shortCategory } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { type Load, useLoad } from "@/lib/useLoad";
 import type { LibraryItem, ReadingNote, ReadingStatus, Tag } from "@/lib/types";
@@ -173,11 +173,115 @@ export default function LibraryPage() {
           ) : null}
         </div>
         {sel ? (
-          <Editor key={sel.id} item={sel} onChanged={refresh} tags={tags} reloadTags={reloadTags}
+          // 저장 뒤 목록 순서가 바뀌어도(예: 완독일 수정) 보던 책을 계속 보여 준다. 그 사이 다른 책을 골랐다면 그대로 둔다
+          <Editor key={sel.id} item={sel} onChanged={() => { setSelId((cur) => cur ?? sel.id); refresh(); }} tags={tags} reloadTags={reloadTags}
             onTagDeleted={(id) => { if (tagFilter === id) setTagFilter(null); }} />
         ) : null}
       </div>
     </>
+  );
+}
+
+type PeriodBody = { started_date?: string; finished_date?: string };
+
+/** 날짜 입력값 검사. 문제가 없으면 null (최종 판단은 서버 응답을 따른다) */
+function periodProblem(status: ReadingStatus, start: string, finish: string, today: string): string | null {
+  const needFinish = status === "COMPLETED";
+  if (!start || (needFinish && !finish)) return needFinish ? "시작일과 완독일을 모두 골라 주세요" : "시작일을 골라 주세요";
+  // 서버 저장 범위(KST 1000-01-02 이후)를 벗어난 날짜도 여기서 막는다
+  const ok = (d: string) => isRealYmd(d) && d >= "1000-01-02";
+  if (!ok(start) || (needFinish && !ok(finish))) return "날짜를 다시 확인해 주세요";
+  if (start > today || (needFinish && finish > today)) return "오늘 이후 날짜는 고를 수 없어요";
+  // "YYYY-MM-DD" 글자 비교 = 날짜 비교. 같은 날은 허용
+  if (needFinish && finish < start) return "완독일은 시작일보다 빠를 수 없어요";
+  return null;
+}
+
+/**
+ * 기간 행: 보기 ↔ 날짜 고치기 (FE #27).
+ * 읽을 예정은 '미설정'만, 읽는 중은 시작일만, 완독은 둘 다 고칠 수 있다
+ */
+function Period({ item, busy, error, onSave }: {
+  item: LibraryItem;
+  busy: boolean;
+  error: React.ReactNode;
+  onSave: (body: PeriodBody) => Promise<boolean>;
+}) {
+  const toast = useToast();
+  const st = item.status;
+  const origStart = item.started_at ? kstYmd(item.started_at) : "";
+  const origFinish = item.finished_at ? kstYmd(item.finished_at) : "";
+  const [editing, setEditing] = useState(false);
+  const [start, setStart] = useState(origStart);
+  const [finish, setFinish] = useState(origFinish);
+  const today = kstYmd();
+  const withFinish = st === "COMPLETED";
+  const problem = periodProblem(st, start, finish, today);
+
+  function open() {
+    setStart(origStart);
+    setFinish(origFinish);
+    setEditing(true);
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || problem) return;
+    const body: PeriodBody = {};
+    if (start !== origStart) body.started_date = start;
+    if (withFinish && finish !== origFinish) body.finished_date = finish;
+    if (!Object.keys(body).length) {
+      setEditing(false);
+      toast("바뀐 날짜가 없어요");
+      return;
+    }
+    if (await onSave(body)) setEditing(false);
+  }
+
+  const shown =
+    st === "WANT_TO_READ" ? "미설정"
+      : `${origStart ? dotDate(origStart) : "—"} ~ ${st === "READING" ? "현재" : origFinish ? dotDate(origFinish) : "—"}`;
+
+  return (
+    <div>
+      <dt>기간</dt>
+      <dd>
+        {!editing ? (
+          <span className="period-view">
+            <span className={`mono small ${st === "WANT_TO_READ" ? "muted" : ""}`}>{shown}</span>
+            {st !== "WANT_TO_READ" ? (
+              <button type="button" className="link" disabled={busy} onClick={open}>수정</button>
+            ) : null}
+          </span>
+        ) : (
+          <form className="period-in" onSubmit={save} noValidate>
+            <span className="period-fields">
+              <label>
+                <span className="small muted">시작일</span>
+                <input className="line" type="date" required value={start} max={withFinish && finish && finish < today ? finish : today}
+                  onChange={(e) => setStart(e.target.value)} aria-invalid={!!problem} />
+              </label>
+              {withFinish ? (
+                <label>
+                  <span className="small muted">완독일</span>
+                  <input className="line" type="date" required value={finish} min={start || undefined} max={today}
+                    onChange={(e) => setFinish(e.target.value)} aria-invalid={!!problem} />
+                </label>
+              ) : (
+                <span className="small muted period-now">~ 현재</span>
+              )}
+            </span>
+            {problem ? <p className="small period-err" role="alert">{problem}</p> : null}
+            {!FEATURES.readingPeriod ? <PendingNote>서버 준비 전이라 아직 저장할 수 없어요</PendingNote> : null}
+            {error}
+            <span className="links">
+              <button className="btn sm" disabled={busy || !!problem || !FEATURES.readingPeriod}>{busy ? "저장 중…" : "저장"}</button>
+              <button type="button" className="btn sm" disabled={busy} onClick={() => setEditing(false)}>취소</button>
+            </span>
+          </form>
+        )}
+      </dd>
+    </div>
   );
 }
 
@@ -212,8 +316,9 @@ function Editor({ item, onChanged, tags, reloadTags, onTagDeleted }: {
   // (서로 다른 저장이 겹치면 늦게 온 응답이 먼저 저장한 값을 화면에서 되돌릴 수 있어서)
   const inFlight = useRef(false);
 
-  async function run(key: string, fn: () => Promise<LibraryItem | void>, done: string | (() => string)) {
-    if (inFlight.current) return;
+  /** 성공하면 true. 이미 다른 저장이 진행 중이거나 실패하면 false */
+  async function run(key: string, fn: () => Promise<LibraryItem | void>, done: string | (() => string)): Promise<boolean> {
+    if (inFlight.current) return false;
     inFlight.current = true;
     setBusy(key);
     setErrors((e) => ({ ...e, [key]: null }));
@@ -228,8 +333,10 @@ function Editor({ item, onChanged, tags, reloadTags, onTagDeleted }: {
       }
       toast(typeof done === "function" ? done() : done);
       onChanged();
+      return true;
     } catch (err) {
       setErrors((e) => ({ ...e, [key]: err }));
+      return false;
     } finally {
       inFlight.current = false;
       setBusy(null);
@@ -332,12 +439,9 @@ function Editor({ item, onChanged, tags, reloadTags, onTagDeleted }: {
             </div>
           </dd>
         </div>
-        {it.started_at || it.finished_at ? (
-          <div>
-            <dt>기간</dt>
-            <dd className="mono small">{kstDate(it.started_at)} ~ {it.finished_at ? kstDate(it.finished_at) : "읽는 중"}</dd>
-          </div>
-        ) : null}
+        {/* 상태가 바뀌면 key 가 바뀌어 수정 중이던 날짜를 버린다 */}
+        <Period key={it.status} item={it} busy={!!busy} error={err("period")}
+          onSave={(body) => run("period", () => api.library.setPeriod(it.id, body), "독서 기간을 바꿨어요")} />
         {it.status === "READING" ? (
           <div>
             <dt><label htmlFor="p-page">쪽수</label></dt>

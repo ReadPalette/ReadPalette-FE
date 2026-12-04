@@ -154,6 +154,12 @@ export const api = {
     /** 독서 형태만 바꾼다 (진도·상태·날짜·평가는 그대로). null 은 미지정 */
     setFormat: (id: number, reading_format: ReadingFormat | null) =>
       request<LibraryItem>("PATCH", `/library/${id}/format`, { body: { reading_format } }),
+    /**
+     * 독서 기간(시작일·완독일) 고치기 (BE #54·#55, FEATURES.readingPeriod).
+     * 날짜는 KST "YYYY-MM-DD". 바뀐 칸만 보내고 null 은 보내지 않는다
+     */
+    setPeriod: (id: number, body: { started_date?: string; finished_date?: string }) =>
+      request<LibraryItem>("PATCH", `/library/${id}/reading-period`, { body }),
     setReview: (id: number, rating: number | null, review: string | null) =>
       request<LibraryItem>("PUT", `/library/${id}/review`, { body: { rating, review } }),
     setTags: (id: number, tag_ids: number[]) =>

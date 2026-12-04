@@ -1,5 +1,5 @@
 /**
- * 백엔드 구현 상태표 (FE API 연동 명세 v0.3, BE develop f6d2567 기준)
+ * 백엔드 구현 상태표 (FE API 연동 명세 v0.3, BE develop 4312e0d 기준)
  *
  * - false 인 기능은 API를 부르지 않고 화면에 '준비 중'으로 보여 준다.
  * - 404/405 응답만 보고 "아직 없는 API"라고 짐작하지 않는다 (없는 기록도 404 NOT_FOUND 이기 때문).
@@ -24,6 +24,11 @@ export const FEATURES = {
   notes: true,
   /** 취향 점수(score)·추천 이유(reasons) 보여 주기. BE 응답에 항상 들어 있다 (BE #50·#51) */
   tasteScore: true,
+  /**
+   * PATCH /library/{id}/reading-period 독서 기간 고치기 (FE #27, BE #55 병합).
+   * 꺼져 있으면 날짜 입력·검사까지만 되고 저장 버튼은 막는다
+   */
+  readingPeriod: true,
 } as const;
 
 export type Feature = keyof typeof FEATURES;
