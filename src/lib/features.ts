@@ -29,6 +29,11 @@ export const FEATURES = {
    * 꺼져 있으면 날짜 입력·검사까지만 되고 저장 버튼은 막는다
    */
   readingPeriod: true,
+  /**
+   * GET /books/category-tree, GET /books/category-tree/{node_id}/bestsellers 계층형 장르 탐색 (FE #28, BE #56 협의안).
+   * BE 미구현: 꺼져 있으면 기존 GET /books/categories 를 경로(">")로 묶어 트리로 보여 주고 기존 베스트셀러를 부른다
+   */
+  categoryTree: false,
 } as const;
 
 export type Feature = keyof typeof FEATURES;

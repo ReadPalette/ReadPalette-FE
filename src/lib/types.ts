@@ -79,6 +79,40 @@ export interface Category {
   category_url: string;
 }
 
+// ── 계층형 장르 탐색 (FE #28, BE #56 협의안 3a386dd. 아직 BE 미구현 → FEATURES.categoryTree) ──
+
+/** 노드에 붙은 원본 YES24 분류 (기존 Category 와 같은 모양 + 출처) */
+export interface CategorySource extends Category {
+  source: "YES24";
+}
+
+/**
+ * 분야 트리의 한 칸. id 는 BE 가 정한 불투명 키라서 YES24 category_id 로 바꾸거나 추론하지 않는다.
+ * selectable=false 면 펼치기·접기만 하고 도서를 조회하지 않는다.
+ */
+export interface CategoryTreeNode {
+  id: string;
+  name: string;
+  selectable: boolean;
+  sources: CategorySource[];
+  children: CategoryTreeNode[];
+}
+
+export interface CategoryTreeResponse {
+  items: CategoryTreeNode[];
+}
+
+/**
+ * 장르별 도서 (커서 방식). 전체 권수·쪽수는 주지 않는다.
+ * partial: 일부 원본 분류 조회 실패, truncated: 호출 예산 때문에 일부 범위만 조회
+ */
+export interface CategoryBrowseResponse {
+  items: BookSummary[];
+  next_cursor: string | null;
+  partial: boolean;
+  truncated: boolean;
+}
+
 export interface Tag {
   id: number;
   name: string;

@@ -240,6 +240,16 @@ input.line::placeholder, textarea.line::placeholder { color: var(--muted); }
 }
 .facets button span { font: 12px var(--mono); color: var(--muted); }
 .facets button[aria-pressed="true"] { color: var(--ink); font-weight: 700; box-shadow: inset 3px 0 0 var(--ink); padding-left: 12px; }
+/* 분야 트리 (FE #28): 세로 스크롤, 깊이만큼 들여쓰기 */
+.facets { max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain; }
+.cat-tree { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.cat-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: stretch; padding-left: calc(var(--d, 0) * 12px); border-bottom: 1px solid var(--line); }
+.facets .cat-row button { border-bottom: 0; }
+.facets .cat-twist { display: flex; justify-content: center; align-items: center; padding: 0; min-height: 40px; font: 11px var(--mono); color: var(--muted); }
+.facets .cat-name { min-width: 0; overflow-wrap: anywhere; }
+.facets .cat-name.group { color: var(--ink2); font-weight: 600; }
+.facets .cat-twist:focus-visible, .facets .cat-name:focus-visible, .facets .cat-all:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.cat-path { color: var(--muted); }
 .results { border-top: 1px solid var(--ink); }
 .results li { border-bottom: 1px solid var(--line); }
 .result {
@@ -444,6 +454,10 @@ details.foot-note summary { cursor: pointer; font: 13px var(--mono); color: var(
   .facets { position: static; flex-direction: row; flex-wrap: wrap; gap: 6px; }
   .facets button { border: 1px solid var(--line); padding: 0 10px; }
   .facets button[aria-pressed="true"] { box-shadow: none; border-color: var(--ink); padding-left: 10px; }
+  .facets { max-height: 50vh; }
+  .facets .cat-tree { width: 100%; }
+  .facets .cat-row button { border: 0; }
+  .facets .cat-name[aria-pressed="true"] { box-shadow: inset 3px 0 0 var(--ink); padding-left: 12px; }
   .qbar input { font-size: 28px; }
   .facts { grid-template-columns: 1fr 1fr; }
   .band { margin: 24px -20px 0; padding: 0 20px; }
