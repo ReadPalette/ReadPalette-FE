@@ -108,7 +108,7 @@ export default function LoginPage() {
             </form>
           </div>
         </div>
-        <p className="mono small muted">도서 정보 YES24</p>
+        <p className="mono small muted">도서 정보 제공: YES24</p>
       </section>
       <section className="brand-side" aria-label="ReadPalette 소개">
         <div className="steps">

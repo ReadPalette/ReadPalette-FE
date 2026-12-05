@@ -79,7 +79,7 @@ export interface Category {
   category_url: string;
 }
 
-// ── 계층형 장르 탐색 (FE #28, BE #56 협의안 3a386dd. 아직 BE 미구현 → FEATURES.categoryTree) ──
+// ── 계층형 장르 탐색 (FE #28, BE #56·#57 병합, FEATURES.categoryTree) ──
 
 /** 노드에 붙은 원본 YES24 분류 (기존 Category 와 같은 모양 + 출처) */
 export interface CategorySource extends Category {

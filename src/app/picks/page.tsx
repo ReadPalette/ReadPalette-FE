@@ -6,7 +6,7 @@ import { Cover } from "@/components/Cover";
 import { ErrorNotice } from "@/components/Notice";
 import { api, ApiError, errorText } from "@/lib/api";
 import { useUser } from "@/lib/auth";
-import { authorText, isEbook, pad2, shortCategory, year } from "@/lib/format";
+import { authorText, isEbook, pad2, shortCategory, year, yes24Link } from "@/lib/format";
 import { loadPicks, type Pick, type Picks } from "@/lib/picks";
 import { useToast } from "@/lib/toast";
 import { useLoad } from "@/lib/useLoad";
@@ -78,6 +78,7 @@ function PickRow({ pick, index, onAdded }: { pick: Pick; index: number; onAdded:
   const inFlight = useRef(false); // 연속 클릭해도 한 번만 보낸다
   const first = index === 0;
   const b = pick.book;
+  const link = yes24Link(b.product_url);
 
   async function add() {
     if (inFlight.current) return;
@@ -120,7 +121,7 @@ function PickRow({ pick, index, onAdded }: { pick: Pick; index: number; onAdded:
       <div className="side">
         <button type="button" className="btn ink" onClick={add} disabled={busy}>{busy ? "담는 중…" : "읽을 예정에 담기"}</button>
         {error ? <p className="small" role="alert">{error}</p> : null}
-        <a href={b.product_url} target="_blank" rel="noopener noreferrer">YES24에서 보기 ↗</a>
+        {link ? <a href={link} target="_blank" rel="noopener noreferrer">YES24에서 보기 ↗</a> : null}
       </div>
     </li>
   );

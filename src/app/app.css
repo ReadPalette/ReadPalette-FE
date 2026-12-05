@@ -250,6 +250,8 @@ input.line::placeholder, textarea.line::placeholder { color: var(--muted); }
 .facets .cat-name.group { color: var(--ink2); font-weight: 600; }
 .facets .cat-twist:focus-visible, .facets .cat-name:focus-visible, .facets .cat-all:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .cat-path { color: var(--muted); }
+.facets .cat-name.off { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 40px; padding: 0 2px; font-size: 15px; color: var(--muted); cursor: default; }
+.facets .cat-off { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line); padding: 0 4px; }
 .results { border-top: 1px solid var(--ink); }
 .results li { border-bottom: 1px solid var(--line); }
 .result {

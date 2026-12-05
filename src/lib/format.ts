@@ -67,3 +67,33 @@ export const year = (date: string | null) => (date ? date.slice(0, 4) : null);
 
 export const ratingWord = (r: number) =>
   r >= 4.5 ? "인생 책이에요" : r >= 3.5 ? "좋았어요" : r >= 2.5 ? "괜찮았어요" : r >= 1.5 ? "그저 그랬어요" : "아쉬웠어요";
+
+/**
+ * 서버가 준 YES24 상품 주소를 그대로 쓰되, http(s)이면서 yes24.com 주소일 때만 링크로 보여 준다.
+ * 비었거나 이상한 값이면 null → 링크를 숨긴다 (화면이 상품 주소를 임의로 만들지 않는다)
+ */
+export function yes24Link(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    const okHost = host === "yes24.com" || host.endsWith(".yes24.com");
+    return (u.protocol === "https:" || u.protocol === "http:") && okHost ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 오늘 기록용 request_id (UUID v4).
+ * crypto.randomUUID 는 HTTPS·localhost 에서만 있어서, 없으면 crypto.getRandomValues 로 같은 모양을 만든다
+ */
+export function newRequestId(): string {
+  const c = globalThis.crypto;
+  if (typeof c?.randomUUID === "function") return c.randomUUID();
+  const b = c.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}

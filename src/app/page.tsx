@@ -7,7 +7,7 @@ import { ErrorNotice } from "@/components/Notice";
 import { FEATURES } from "@/lib/features";
 import { api, ApiError, errorText } from "@/lib/api";
 import { useUser } from "@/lib/auth";
-import { authorText, josa, kstDate, kstYear } from "@/lib/format";
+import { authorText, josa, kstDate, kstYear, newRequestId, yes24Link } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { loadPicks } from "@/lib/picks";
 import { type Load, useLoad } from "@/lib/useLoad";
@@ -154,7 +154,7 @@ function NowReading({ items, onChanged }: { items: LibraryItem[]; onChanged: () 
     if (!retry && cur.total_pages && cur.current_page + add > cur.total_pages) {
       return setError(new Error(`전체 ${cur.total_pages}쪽을 넘어요. 지금 ${cur.current_page}쪽이라 ${cur.total_pages - cur.current_page}쪽까지 기록할 수 있어요`));
     }
-    const req = retry && prev ? prev : { itemId: cur.id, pages: add, requestId: crypto.randomUUID() };
+    const req = retry && prev ? prev : { itemId: cur.id, pages: add, requestId: newRequestId() };
     setPending(req);
     setError(null);
     inFlight.current = true;
@@ -202,6 +202,7 @@ function NowReading({ items, onChanged }: { items: LibraryItem[]; onChanged: () 
         <div className="body">
           <h3>{b?.title ?? `YES24 상품 ${cur.yes24_item_id}`}</h3>
           <p className="small muted">{[b ? authorText(b.author) : "도서 정보를 불러오지 못했어요", cur.total_pages ? `${cur.total_pages}쪽` : null].filter(Boolean).join(" · ")}</p>
+          <p className="small"><Link className="link" href="/library">서재에서 기록 보기</Link>{yes24Link(b?.product_url) ? <> · <a className="link" href={yes24Link(b?.product_url)!} target="_blank" rel="noopener noreferrer">YES24에서 보기 ↗</a></> : null}</p>
           <p className="pct-line">
             {cur.total_pages ? <b>{pct}%</b> : null}
             <span className="mono small muted">{cur.total_pages ? `${cur.current_page} / ${cur.total_pages}쪽` : `${cur.current_page}쪽`}</span>
@@ -261,6 +262,8 @@ function WantList({ items, onChanged }: { items: LibraryItem[]; onChanged: () =>
 function NextPick({ onChanged }: { onChanged: () => void }) {
   const toast = useToast();
   const [added, setAdded] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false); // 연속 클릭해도 한 번만 담는다
   const [pick, reloadPick] = useLoad(async () => {
     const r = await loadPicks(1);
     return r.items[0] ?? null;
@@ -271,7 +274,12 @@ function NextPick({ onChanged }: { onChanged: () => void }) {
   if (!pick.data) return <p className="tagline">지금은 고를 책이 없어요.</p>;
   const { book, reason } = pick.data;
 
+  const link = yes24Link(book.product_url);
+
   async function add() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
     try {
       await api.library.create(book.yes24_item_id);
       setAdded("읽을 예정에 담았어요");
@@ -279,6 +287,9 @@ function NextPick({ onChanged }: { onChanged: () => void }) {
       onChanged();
     } catch (e) {
       setAdded(e instanceof ApiError && e.code === "LIBRARY_ITEM_EXISTS" ? "이미 서재에 있어요" : errorText(e));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
   }
 
@@ -290,8 +301,9 @@ function NextPick({ onChanged }: { onChanged: () => void }) {
       </div>
       <p className="small"><span className="why">고른 이유</span>{reason}</p>
       <div className="links" style={{ alignItems: "center" }}>
-        {added ? <span className="small" role="status"><b>{added}</b></span> : <button type="button" className="btn sm" onClick={add}>읽을 예정에 담기</button>}
+        {added ? <span className="small" role="status"><b>{added}</b></span> : <button type="button" className="btn sm" onClick={add} disabled={busy}>{busy ? "담는 중…" : "읽을 예정에 담기"}</button>}
         <Link className="link" href="/picks">더 보기</Link>
+        {link ? <a className="link" href={link} target="_blank" rel="noopener noreferrer">YES24 ↗</a> : null}
       </div>
     </div>
   );
@@ -327,6 +339,7 @@ function YearShelf({ done, onRetry }: { done: Load<Done>; onRetry: () => void })
   const [saved, setSaved] = useState<{ n: number | null; goal: YearlyGoal } | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const saveLock = useRef(false); // 저장 버튼을 연속으로 눌러도 한 번만 보낸다
   const [saveError, setSaveError] = useState<unknown>(null);
   const [now] = useState(() => Date.now());
 
@@ -342,7 +355,8 @@ function YearShelf({ done, onRetry }: { done: Load<Done>; onRetry: () => void })
       setEditing(false);
       return;
     }
-    if (saving) return;
+    if (saveLock.current) return;
+    saveLock.current = true;
     setSaving(true);
     try {
       setSaved({ n: doneN, goal: await api.goals.set(y, v) });
@@ -350,6 +364,7 @@ function YearShelf({ done, onRetry }: { done: Load<Done>; onRetry: () => void })
     } catch (e) {
       setSaveError(e);
     } finally {
+      saveLock.current = false;
       setSaving(false);
     }
   }

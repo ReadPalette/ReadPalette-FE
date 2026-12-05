@@ -1,13 +1,49 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { ApiError, errorText } from "@/lib/api";
 
-/** API 오류를 한 줄로 보여 준다. 다시 시도하면 될 수 있는 오류에만 '다시 시도'를 붙인다 */
+/**
+ * 서버가 Retry-After 로 기다리라고 한 오류면, 다시 시도까지 남은 초를 1초마다 줄여 돌려준다.
+ * 기다릴 필요가 없으면 0
+ */
+export function useRetryWait(error: unknown): number {
+  const at = error instanceof ApiError ? error.retryAt : null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (at == null) return;
+    const id = window.setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (t >= at) window.clearInterval(id);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [at]);
+  return at != null && at > now ? Math.ceil((at - now) / 1000) : 0;
+}
+
+/** "45초", "3분", "2시간" */
+export function waitText(sec: number) {
+  if (sec < 60) return `${sec}초`;
+  if (sec < 3600) return `${Math.ceil(sec / 60)}분`;
+  return `${Math.ceil(sec / 3600)}시간`;
+}
+
+/** 기다려야 하는 오류면 "45초 뒤에 다시 시도할 수 있어요." 한 줄 */
+export function RetryWait({ seconds }: { seconds: number }) {
+  return seconds > 0 ? <span className="small"> {waitText(seconds)} 뒤에 다시 시도할 수 있어요.</span> : null;
+}
+
+/** API 오류를 한 줄로 보여 준다. 다시 시도하면 될 수 있는 오류에만 '다시 시도'를 붙인다 (기다려야 하면 그동안 막는다) */
 export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const wait = useRetryWait(error);
   const retry = onRetry && (!(error instanceof ApiError) || error.retryable);
   return (
     <p className="notice err" role="alert">
       {errorText(error)}
+      <RetryWait seconds={wait} />
       {retry ? (
-        <button type="button" className="link" onClick={onRetry}>
+        <button type="button" className="link" onClick={onRetry} disabled={wait > 0}>
           다시 시도
         </button>
       ) : null}
