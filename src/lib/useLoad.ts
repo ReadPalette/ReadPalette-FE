@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { tokenStore } from "./api";
 
 export type Load<T> =
   | { state: "loading"; data?: undefined; error?: undefined }
@@ -26,10 +27,11 @@ export function useLoad<T>(fn: () => Promise<T>, deps: readonly unknown[], refre
 
   useEffect(() => {
     let alive = true;
-    // 늦게 도착한 이전 조건의 응답은 alive=false 라 버려진다
+    const session = tokenStore.generation();
+    const isCurrent = () => alive && session === tokenStore.generation();
     fnRef.current().then(
-      (data) => alive && setStored({ key, result: { state: "ok", data } }),
-      (error) => alive && setStored({ key, result: { state: "error", error } }),
+      (data) => isCurrent() && setStored({ key, result: { state: "ok", data } }),
+      (error) => isCurrent() && setStored({ key, result: { state: "error", error } }),
     );
     return () => {
       alive = false;
