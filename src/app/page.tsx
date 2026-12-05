@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Cover, spineColor } from "@/components/Cover";
 import { ErrorNotice, RetryWait, useRetryWait } from "@/components/Notice";
 import { FEATURES } from "@/lib/features";
-import { api, ApiError, cooldownUntil, errorText, tokenStore } from "@/lib/api";
+import { api, ApiError, cooldownUntil, tokenStore } from "@/lib/api";
 import { useUser } from "@/lib/auth";
 import { authorText, josa, kstDate, kstYear, newRequestId, yes24Link } from "@/lib/format";
 import { useToast } from "@/lib/toast";
@@ -330,16 +330,26 @@ function NowReading({ items, onRecorded, onConflict }: {
 function WantList({ items, onChanged }: { items: LibraryItem[]; onChanged: () => void }) {
   const toast = useToast();
   const [error, setError] = useState<unknown>(null);
+  const [starting, setStarting] = useState<{ id: number; items: LibraryItem[] } | null>(null);
+  const inFlight = useRef(false);
+  // 저장에 성공하면 최신 목록이 들어올 때까지 이전 목록의 버튼을 막는다.
+  const busy = starting?.items === items;
   if (!items.length) return <p className="tagline">읽을 예정인 책이 없어요.</p>;
 
   async function start(r: LibraryItem) {
+    if (inFlight.current || busy) return;
+    inFlight.current = true;
+    setStarting({ id: r.id, items });
     setError(null);
     try {
       await api.library.setStatus(r.id, "READING");
       toast(`『${r.book?.title ?? "책"}』 읽기를 시작했어요`);
       onChanged();
     } catch (err) {
+      setStarting(null);
       setError(err);
+    } finally {
+      inFlight.current = false;
     }
   }
 
@@ -352,7 +362,9 @@ function WantList({ items, onChanged }: { items: LibraryItem[]; onChanged: () =>
             <div className="t">
               <b>{r.book?.title ?? `YES24 상품 ${r.yes24_item_id}`}</b>
               <span className="small muted">{r.book ? authorText(r.book.author) : "도서 정보를 불러오지 못했어요"}</span>
-              <button type="button" className="link" style={{ alignSelf: "flex-start", padding: "4px 0" }} onClick={() => start(r)}>읽기 시작</button>
+              <button type="button" className="link" style={{ alignSelf: "flex-start", padding: "4px 0" }} onClick={() => start(r)} disabled={busy}>
+                {busy && starting.id === r.id ? "읽기 시작 중…" : "읽기 시작"}
+              </button>
             </div>
           </li>
         ))}
@@ -365,7 +377,9 @@ function WantList({ items, onChanged }: { items: LibraryItem[]; onChanged: () =>
 function NextPick({ onChanged }: { onChanged: () => void }) {
   const toast = useToast();
   const [added, setAdded] = useState<string | null>(null);
+  const [addError, setAddError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const addWait = useRetryWait(addError, "POST /library");
   const inFlight = useRef(false); // 연속 클릭해도 한 번만 담는다
   const [pick, reloadPick] = useLoad(async () => {
     const r = await loadPicks(1);
@@ -380,16 +394,18 @@ function NextPick({ onChanged }: { onChanged: () => void }) {
   const link = yes24Link(book.product_url);
 
   async function add() {
-    if (inFlight.current) return;
+    if (inFlight.current || cooldownUntil("POST /library")) return;
     inFlight.current = true;
     setBusy(true);
+    setAddError(null);
     try {
       await api.library.create(book.yes24_item_id);
       setAdded("읽을 예정에 담았어요");
       toast("‘읽을 예정’에 담았어요");
       onChanged();
     } catch (e) {
-      setAdded(e instanceof ApiError && e.code === "LIBRARY_ITEM_EXISTS" ? "이미 서재에 있어요" : errorText(e));
+      if (e instanceof ApiError && e.code === "LIBRARY_ITEM_EXISTS") setAdded("이미 서재에 있어요");
+      else setAddError(e);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -404,10 +420,15 @@ function NextPick({ onChanged }: { onChanged: () => void }) {
       </div>
       <p className="small"><span className="why">고른 이유</span>{reason}</p>
       <div className="links" style={{ alignItems: "center" }}>
-        {added ? <span className="small" role="status"><b>{added}</b></span> : <button type="button" className="btn sm" onClick={add} disabled={busy}>{busy ? "담는 중…" : "읽을 예정에 담기"}</button>}
+        {added ? <span className="small" role="status"><b>{added}</b></span> : (
+          <button type="button" className="btn sm" onClick={add} disabled={busy || addWait > 0}>
+            {busy ? "담는 중…" : addError ? "다시 시도" : "읽을 예정에 담기"}
+          </button>
+        )}
         <Link className="link" href="/picks">더 보기</Link>
         {link ? <a className="link" href={link} target="_blank" rel="noopener noreferrer">YES24 ↗</a> : null}
       </div>
+      {addError ? <ErrorNotice error={addError} /> : <RetryWait seconds={added ? 0 : addWait} />}
     </div>
   );
 }

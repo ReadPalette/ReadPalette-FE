@@ -263,6 +263,44 @@ test("starting a book, adding a recommendation, and changing a goal refresh only
   assert.match(home.main.querySelector(".goal-count").textContent, /51 \/ 100권/);
 });
 
+test("starting a book sends one PATCH and keeps the old action disabled until the list refreshes", async (t) => {
+  const home = await mockHome(t, { want: 1 });
+  await home.mount();
+  const saved = Promise.withResolvers();
+  const refreshed = Promise.withResolvers();
+  home.overrides.set("PATCH /library/900", () => saved.promise);
+  home.overrides.set("GET /library WANT_TO_READ", () => refreshed.promise);
+  await home.doubleClick("읽기 시작");
+  assert.equal(home.count("PATCH /library/900"), 1);
+  assert.equal(home.button("읽기 시작 중…").disabled, true);
+  await act(async () => saved.resolve(Response.json(record(900, "READING"))));
+  assert.equal(home.count("GET /library WANT_TO_READ"), 2);
+  assert.equal(home.button("읽기 시작 중…").disabled, true);
+  await act(async () => refreshed.resolve(Response.json({ items: [], page: 1, total_pages: 0, total_count: 0 })));
+  assert.match(home.main.textContent, /읽을 예정인 책이 없어요/);
+});
+
+for (const [status, code] of [[429, "RATE_LIMITED"], [503, "UPSTREAM_UNAVAILABLE"]]) {
+  test(`adding a recommendation can be retried after ${status} cooldown`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.UTC(2025, 0, status === 429 ? 1 : 2) });
+    const home = await mockHome(t, { recommend: true });
+    await home.mount();
+    home.overrides.set("POST /library", () => Response.json({ error: { code, message: "일시 오류" } }, {
+      status, headers: { "Retry-After": "1" },
+    }));
+    await home.doubleClick("읽을 예정에 담기");
+    assert.equal(home.count("POST /library"), 1);
+    assert.equal(home.button("다시 시도").disabled, true);
+    await act(async () => t.mock.timers.tick(1000));
+    assert.equal(home.count("POST /library"), 1);
+    assert.equal(home.button("다시 시도").disabled, false);
+    home.overrides.delete("POST /library");
+    await home.click("다시 시도");
+    assert.equal(home.count("POST /library"), 2);
+    assert.match(home.main.textContent, /읽을 예정에 담았어요/);
+  });
+}
+
 test("retrying an uncertain reading log keeps the request ID and invalidates an older page request", async (t) => {
   const home = await mockHome(t, { reading: 9 });
   await home.mount();
