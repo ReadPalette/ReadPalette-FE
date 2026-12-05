@@ -233,3 +233,62 @@ test("a 404 tree refresh removes the selected category and ignores its late curs
   await click("더 보기");
   assert.equal(allLoads, 3);
 });
+
+test("the visible tree expands groups without a lookup, then browses the original node ID and cursor", async () => {
+  const categoryRequests = [];
+  const unavailable = { ...genre, id: "unavailable", name: "조회할 수 없는 분야", selectable: false };
+  const adult = { ...genre, id: "adult", name: "19 BL", children: [{ ...genre, name: "숨길 하위 분야" }] };
+  const ordinary = { ...genre, id: "kept-bl", name: "BL" };
+  const group = { ...genre, id: "group", name: "장르소설", selectable: false, children: [ordinary, unavailable, adult] };
+  globalThis.fetch = async (raw) => {
+    const url = new URL(raw, "https://mock.invalid");
+    if (url.pathname === "/api/v1/books/category-tree") return Response.json({ items: [group] });
+    if (url.pathname === "/api/v1/books/bestsellers") return Response.json(page([], 1, 1));
+    categoryRequests.push([url.pathname, url.searchParams.get("cursor")]);
+    return url.searchParams.has("cursor") ? Response.json(browse([book(12, "일반 BL 다음 책")]))
+      : Response.json(browse([book(11, "일반 BL 첫 책")], "original-cursor"));
+  };
+  await act(async () => root.render(createElement(SearchPage)));
+  await click("장르소설");
+  assert.equal(button("장르소설").getAttribute("aria-expanded"), "true");
+  assert.equal(button("장르소설").getAttribute("aria-pressed"), null);
+  assert.deepEqual(categoryRequests, []);
+  assert.doesNotMatch(container.textContent, /조회 불가|조회할 수 없는 분야|19 BL|숨길 하위 분야/);
+
+  await click("BL");
+  assert.match(container.textContent, /일반 BL 첫 책/);
+  await click("더 보기");
+  assert.match(container.textContent, /일반 BL 다음 책/);
+  assert.deepEqual(categoryRequests, [
+    ["/api/v1/books/category-tree/kept-bl/bestsellers", null],
+    ["/api/v1/books/category-tree/kept-bl/bestsellers", "original-cursor"],
+  ]);
+});
+
+test("tree refresh clears a selected genre whose original ID becomes hidden by the filter", async () => {
+  let treeLoads = 0;
+  let allLoads = 0;
+  globalThis.fetch = async (raw) => {
+    const url = new URL(raw, "https://mock.invalid");
+    if (url.pathname === "/api/v1/books/category-tree") {
+      treeLoads++;
+      return Response.json({ items: [treeLoads === 1 ? genre : { ...genre, name: "성인 전용" }] });
+    }
+    if (url.pathname === "/api/v1/books/category-tree/genre/bestsellers") {
+      if (!url.searchParams.has("cursor")) return Response.json(browse([book(10, "선택한 분야의 책")], "next"));
+      return Response.json({ error: { code: "NOT_FOUND", message: "Refresh the tree" } }, { status: 404 });
+    }
+    assert.equal(url.pathname, "/api/v1/books/bestsellers");
+    allLoads++;
+    return Response.json(page([book(1, "전체 베스트셀러 목록")], 1, 1));
+  };
+  await act(async () => root.render(createElement(SearchPage)));
+  await click("테스트 분야");
+  await click("더 보기");
+  await click("분야 목록 새로 고침");
+  assert.equal(treeLoads, 2);
+  assert.equal(allLoads, 2);
+  assert.equal(button("전체").getAttribute("aria-pressed"), "true");
+  assert.doesNotMatch(container.textContent, /선택한 분야의 책|성인 전용|분야 목록 새로 고침/);
+  assert.match(container.textContent, /전체 베스트셀러 목록/);
+});

@@ -6,7 +6,7 @@ import { CategoryTree } from "@/components/CategoryTree";
 import { Cover } from "@/components/Cover";
 import { ErrorNotice, RetryWait, useRetryWait } from "@/components/Notice";
 import { api, ApiError, cooldownUntil, errorText, tokenStore } from "@/lib/api";
-import { ALL_CATEGORY_ID, pathTo, topLevel, treeFromCategories } from "@/lib/categoryTree";
+import { ALL_CATEGORY_ID, filterCategoryTree, pathTo, topLevel, treeFromCategories } from "@/lib/categoryTree";
 import { FEATURES } from "@/lib/features";
 import { fixtureTreeApi, useCategoryFixture } from "@/lib/fixtures/useCategoryFixture";
 import { isEbook, pad2, shortCategory, year, yes24Link } from "@/lib/format";
@@ -56,13 +56,18 @@ export default function SearchPage() {
   const [selId, setSelId] = useState<number | null>(null);
 
   const [tree, reloadTree] = useLoad(
-    () => (treeOn ? treeApi.categoryTree().then((r) => r.items) : api.categories().then((r) => topLevel(treeFromCategories(r.items)))),
+    async () => {
+      const nodes = treeOn
+        ? (await treeApi.categoryTree()).items
+        : topLevel(treeFromCategories((await api.categories()).items));
+      return filterCategoryTree(nodes);
+    },
     [treeOn],
   );
   const nodes = tree.state === "ok" ? tree.data : [];
   const selPath = nodeId ? pathTo(nodes, nodeId) : [];
   const selNode = selPath.at(-1) ?? null;
-  const removedCategory = tree.state === "ok" && nodeId != null && !selNode;
+  const removedCategory = tree.state === "ok" && nodeId != null && !selNode?.selectable;
 
   // 쪽 번호 방식(검색·기존 베스트셀러)에서 부를 분류. 커서 방식 장르 탐색이면 null
   const pageCat = q ? null : !nodeId ? ALL_CATEGORY_ID : !treeOn ? (selNode?.sources[0]?.category_id ?? null) : null;
