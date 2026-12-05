@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <footer className="foot">
         <div className="wrap">
           <span>ReadPalette</span>
-          <span>도서 정보 YES24</span>
+          <span>도서 정보 제공: YES24</span>
         </div>
       </footer>
     </>

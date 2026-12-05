@@ -42,6 +42,12 @@ export const ALL_PAGE_LIMIT = 100;
 
 const TOKEN_KEY = "readpalette.token";
 
+/**
+ * 로그인 세션 번호. 로그인·로그아웃할 때마다 1씩 오른다.
+ * 같은 사람이 다시 로그인해도 새 세션으로 본다 (토큰 글자가 같을 수 있어서 토큰 대신 번호로 비교한다).
+ */
+let sessionGen = 0;
+
 /** 명세는 토큰을 메모리에 두길 권한다. 새로고침마다 재로그인은 불편해서 탭을 닫으면 지워지는 sessionStorage에 둔다. */
 export const tokenStore = {
   get(): string | null {
@@ -49,11 +55,17 @@ export const tokenStore = {
     return window.sessionStorage.getItem(TOKEN_KEY);
   },
   set(token: string) {
+    sessionGen += 1;
+    clearUserCooldowns();
     window.sessionStorage.setItem(TOKEN_KEY, token);
   },
   clear() {
+    sessionGen += 1;
+    clearUserCooldowns();
     window.sessionStorage.removeItem(TOKEN_KEY);
   },
+  /** 지금 세션 번호. 요청을 보낼 때 적어 두고, 응답이 왔을 때 같은 세션인지 비교한다 */
+  generation: () => sessionGen,
 };
 
 export const UNAUTHORIZED_EVENT = "readpalette:unauthorized";
@@ -65,15 +77,74 @@ export class ApiError extends Error {
     message: string,
     readonly details: { field?: string; message: string }[] = [],
     readonly endpoint = "",
+    /** Retry-After 로 받은 '이때까지는 다시 보내지 않음' 시각(ms). 없으면 null */
+    readonly retryAt: number | null = null,
   ) {
     super(message);
   }
 
-  /** 다시 시도하면 될 수 있는 오류 (연결 끊김, 외부 조회 장애, 서버 오류) */
+  /** 다시 시도하면 될 수 있는 오류 (연결 끊김, 요청 제한, 외부 조회 장애, 서버 오류) */
   get retryable() {
-    return this.status === 0 || this.status >= 500;
+    return this.status === 0 || this.status === 429 || this.status >= 500;
+  }
+
+  /** 다시 시도까지 남은 초. 기다릴 필요가 없으면 0 */
+  waitSeconds(now = Date.now()) {
+    return this.retryAt != null && this.retryAt > now ? Math.ceil((this.retryAt - now) / 1000) : 0;
   }
 }
+
+/** Retry-After 를 아무리 길게 줘도 하루까지만 기다린다 (YES24 하루 한도는 KST 자정에 풀린다) */
+const MAX_RETRY_AFTER_SEC = 24 * 60 * 60;
+
+/**
+ * Retry-After 헤더 → 기다릴 초. 초(숫자)와 HTTP 날짜 형식을 모두 읽는다.
+ * 없거나, 0 이하이거나, 읽을 수 없는 값이면 null (기다리지 않는다)
+ */
+export function parseRetryAfter(value: string | null | undefined, now = Date.now()): number | null {
+  const v = value?.trim();
+  if (!v) return null;
+  if (/^\d+$/.test(v)) {
+    const sec = Number(v);
+    return sec > 0 ? Math.min(sec, MAX_RETRY_AFTER_SEC) : null;
+  }
+  const at = Date.parse(v);
+  if (Number.isNaN(at)) return null;
+  const sec = Math.ceil((at - now) / 1000);
+  return sec > 0 ? Math.min(sec, MAX_RETRY_AFTER_SEC) : null;
+}
+
+/**
+ * 서버의 요청 제한 묶음 (BE app/core/production.py route_group 과 같은 기준).
+ * 429 를 받으면 같은 묶음만 잠시 쉬고, 다른 기능은 그대로 쓴다
+ */
+function limitGroup(method: string, path: string): string | null {
+  if (method === "POST" && path === "/auth/login") return "login";
+  if (method === "POST" && path === "/auth/register") return "register";
+  if ((method === "GET" || method === "HEAD") && (path === "/books" || path.startsWith("/books/"))) return "books";
+  if (path === "/statistics/preferences" || path === "/recommendations") return "personalization";
+  if ((path === "/library" || path.startsWith("/library/")) && method !== "DELETE") return "library";
+  return null;
+}
+
+/** 로그인한 사람별로도 세는 묶음. 세션이 바뀌면 이 묶음의 쉬는 시간은 지운다 (IP로만 세는 가입·로그인은 그대로) */
+const USER_GROUPS = ["books", "personalization", "library"];
+
+/** 묶음(또는 API)별 '이때까지 보내지 않음' */
+const cooldowns = new Map<string, { until: number; status: number; code: string }>();
+
+function clearUserCooldowns() {
+  for (const key of USER_GROUPS) cooldowns.delete(key);
+}
+
+function waitMessage(status: number) {
+  return status === 429
+    ? "요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요."
+    : "지금은 도서 정보를 불러올 수 없어요. 잠시 뒤 다시 시도해 주세요.";
+}
+
+/** 로그아웃·다른 계정 로그인 뒤에 도착한 이전 세션의 응답. 화면에 쓰지 않고 버린다 */
+export const STALE_SESSION = "STALE_SESSION";
 
 type Query = Record<string, string | number | undefined | null>;
 
@@ -91,17 +162,35 @@ async function request<T>(
   const url = `/api/v1${path}${qs ? `?${qs}` : ""}`;
   const endpoint = `${method} ${path.replace(/\/\d+/g, "/{id}")}`;
 
+  // 요청 제한(429)이나 외부 장애(503)로 쉬는 중인 묶음이면 서버에 보내지 않고 바로 알린다 (자동 반복 요청 방지)
+  const group = limitGroup(method, path);
+  for (const key of group ? [group, endpoint] : [endpoint]) {
+    const cd = cooldowns.get(key);
+    if (!cd) continue;
+    if (cd.until > Date.now()) throw new ApiError(cd.status, cd.code, waitMessage(cd.status), [], endpoint, cd.until);
+    cooldowns.delete(key);
+  }
+
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const token = tokenStore.get();
   if (auth && token) headers.Authorization = `Bearer ${token}`;
+  // 이 요청을 보낸 로그인 세션. 응답이 왔을 때 세션이 바뀌었으면 결과를 버린다
+  const gen = tokenStore.generation();
+  const stale = () =>
+    new ApiError(0, STALE_SESSION, "로그인 상태가 바뀌어서 이전 요청 결과를 버렸어요.", [], endpoint);
 
   let res: Response;
   try {
     res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
+    if (auth && gen !== tokenStore.generation()) throw stale();
     throw new ApiError(0, "NETWORK_ERROR", "서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.", [], endpoint);
   }
+
+  // 로그아웃했거나 다른 계정(같은 계정의 새 로그인 포함)으로 바뀐 뒤 도착한 응답:
+  // 새 세션의 화면에 섞이지 않게 버리고, 401 이어도 새 세션의 토큰을 지우지 않는다
+  if (auth && gen !== tokenStore.generation()) throw stale();
 
   if (res.status === 204) return undefined as T;
 
@@ -114,9 +203,19 @@ async function request<T>(
 
   if (!res.ok) {
     const err = (data as ApiErrorBody | null)?.error;
-    const apiError = err
-      ? new ApiError(res.status, err.code, err.message, err.details ?? [], endpoint)
-      : new ApiError(res.status, "NETWORK_ERROR", "서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.", [], endpoint);
+    const waitSec = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("Retry-After")) : null;
+    const retryAt = waitSec != null ? Date.now() + waitSec * 1000 : null;
+    const code = err?.code ?? (res.status === 429 ? "RATE_LIMITED" : "NETWORK_ERROR");
+    const message =
+      res.status === 429 ? waitMessage(429)
+        : err ? err.message
+          : "서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
+    const apiError = new ApiError(res.status, code, message, err?.details ?? [], endpoint, retryAt);
+    if (retryAt != null) {
+      // 429·YES24 장애(503)는 서버가 세는 묶음 전체를, 그 밖의 503 은 이 API만 잠시 쉰다
+      const key = group && (res.status === 429 || code === "UPSTREAM_UNAVAILABLE") ? group : endpoint;
+      cooldowns.set(key, { until: retryAt, status: res.status, code });
+    }
     if (res.status === 401 && auth) {
       tokenStore.clear();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));

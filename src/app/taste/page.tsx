@@ -196,7 +196,7 @@ function TasteReport() {
               </li>
             ))}
           </ol>
-          {fewRatings ? <p className="small muted" style={{ marginTop: 10 }}>별점 준 완독이 3권을 넘으면 취향 점수도 보여 드려요.</p> : null}
+          {fewRatings ? <p className="small muted" style={{ marginTop: 10 }}>별점 준 완독이 3권 이상이면 취향 점수도 보여 드려요. (지금 {prefs.rated_count}권)</p> : null}
         </section>
         <section className="sec" aria-labelledby="t2">
           <div className="sec-h"><span className="num">02</span><h2 id="t2">자주 붙인 태그</h2></div>
@@ -226,7 +226,7 @@ function TasteReport() {
 function Score({ g }: { g: PreferenceGroup }) {
   return (
     <small className="muted" style={{ display: "block", fontWeight: 400, fontSize: 12 }}>
-      {g.score == null ? "평가 없음" : `취향 점수 ${g.score} · 평균 ★${g.avg_rating ?? "—"}`}
+      {g.score == null ? `평가 없음 · 완독 ${g.count}권` : `취향 점수 ${g.score} · 평균 ★${g.avg_rating ?? "—"} · 별점 ${g.rated_count}권 / 완독 ${g.count}권`}
     </small>
   );
 }

@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CategoryTree } from "@/components/CategoryTree";
 import { Cover } from "@/components/Cover";
-import { ErrorNotice } from "@/components/Notice";
+import { ErrorNotice, RetryWait, useRetryWait } from "@/components/Notice";
 import { api, ApiError, errorText } from "@/lib/api";
 import { ALL_CATEGORY_ID, pathTo, topLevel, treeFromCategories } from "@/lib/categoryTree";
 import { FEATURES } from "@/lib/features";
 import { fixtureTreeApi, useCategoryFixture } from "@/lib/fixtures/useCategoryFixture";
-import { isEbook, pad2, shortCategory, year } from "@/lib/format";
+import { isEbook, pad2, shortCategory, year, yes24Link } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { useLoad } from "@/lib/useLoad";
 import type { BookSummary, CategoryTreeNode, PageList, ReadingFormat, ReadingStatus } from "@/lib/types";
@@ -87,6 +87,12 @@ export default function SearchPage() {
 
   // 장르 탐색(커서) 상태. 노드를 고를 때(이벤트)만 부르고, 렌더·펼치기로는 부르지 않는다
   const [browse, setBrowse] = useState<Browse | null>(null);
+  // 분야 목록을 새로 받았더니 고른 분야가 사라졌다(404 뒤 새로 고침 등) → 선택과 그 분야의 결과를 지우고 '전체'로
+  if (tree.state === "ok" && nodeId && !selPath.length) {
+    setNodeId(null);
+    setBrowse(null);
+    setSelId(null);
+  }
   const browseOn = !pageMode && !!browse && browse.nodeId === nodeId;
   const items = browseOn ? browse.items : pageMode ? pageItems : [];
   const sel = items.find((b) => b.yes24_item_id === selId) ?? null;
@@ -212,6 +218,7 @@ export default function SearchPage() {
     });
   }
 
+  const moreWait = useRetryWait(browse?.moreError);
   const pathText = selPath.map((n) => n.name).join(" › ");
   const multiSource = (selNode?.sources.length ?? 0) > 1;
   const heading = q
@@ -231,7 +238,7 @@ export default function SearchPage() {
         <p className="small muted">
           {q ? (
             <>
-              ‘{q}’ {first.state === "ok" ? `검색 결과 ${total.toLocaleString()}권` : "찾는 중"} ·{" "}
+              ‘{q}’ {first.state === "ok" ? `검색 결과 ${total.toLocaleString()}권` : first.state === "error" ? "검색하지 못했어요" : "찾는 중"} ·{" "}
               <button type="button" className="link" onClick={backToBrowse}>
                 {nodeId ? "분야 목록으로 돌아가기" : "베스트셀러로 돌아가기"}
               </button>
@@ -307,8 +314,8 @@ export default function SearchPage() {
             </>
           ) : browse && browseOn ? (
             <>
-              {browse.moreError ? <p className="notice err" role="alert">{browseErrorText(browse.moreError)}
-                {canRetry(browse.moreError) ? <button type="button" className="link" onClick={browseMore}>다시 시도</button> : null}</p> : null}
+              {browse.moreError ? <p className="notice err" role="alert">{browseErrorText(browse.moreError)}<RetryWait seconds={moreWait} />
+                {canRetry(browse.moreError) ? <button type="button" className="link" onClick={browseMore} disabled={moreWait > 0}>다시 시도</button> : null}</p> : null}
               {browse.status === "ok" && browse.cursor ? (
                 <button type="button" className="btn sm more" onClick={browseMore} disabled={browse.moreBusy}>
                   {browse.moreBusy ? "불러오는 중…" : "더 보기"}
@@ -332,7 +339,7 @@ function browseErrorText(err: unknown) {
     case 404: return "분야가 없어졌거나 바뀌었어요. 분야 목록을 새로 불러와 주세요.";
     case 409: return "도서 목록이 바뀌었어요. 처음부터 다시 불러와 주세요.";
     case 422: return "요청이 올바르지 않아요. 분야를 다시 골라 주세요.";
-    case 429: return "요청이 많아요. 잠시 후 다시 시도해 주세요.";
+    case 429: return "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.";
     case 502: return "YES24 응답에 문제가 있어요. 잠시 후 다시 시도해 주세요.";
     case 503: return "지금은 도서를 불러올 수 없어요. 잠시 후 다시 시도해 주세요.";
     default: return errorText(err);
@@ -346,13 +353,15 @@ function BrowseStatus({ browse, multiSource, onRetry, onReloadTree }: {
   onRetry: () => void;
   onReloadTree: () => void;
 }) {
+  const wait = useRetryWait(browse.error);
   if (browse.status === "loading") return <p className="loading">찾는 중이에요…</p>;
   if (browse.status === "error") {
     const e = browse.error;
     return (
       <p className="notice err" role="alert">
         {browseErrorText(e)}
-        {canRetry(e) ? <button type="button" className="link" onClick={onRetry}>다시 시도</button> : null}
+        <RetryWait seconds={wait} />
+        {canRetry(e) ? <button type="button" className="link" onClick={onRetry} disabled={wait > 0}>다시 시도</button> : null}
         {e instanceof ApiError && e.status === 404 ? <button type="button" className="link" onClick={onReloadTree}>분야 목록 새로 고침</button> : null}
       </p>
     );
@@ -386,6 +395,7 @@ function BookPanel({ book }: { book: BookSummary | null }) {
   const [added, setAdded] = useState<ReadingStatus | "EXISTS" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false); // 연속 클릭해도 한 번만 담는다
   const [detail] = useLoad(() => (book ? api.book(book.yes24_item_id) : Promise.resolve(null)), [book?.yes24_item_id]);
 
   useEffect(() => {
@@ -401,10 +411,13 @@ function BookPanel({ book }: { book: BookSummary | null }) {
     );
   }
   const d = detail.state === "ok" ? detail.data : null;
+  // 상세를 받았으면 상세의 상품 주소, 아니면 목록의 주소 (둘 다 서버 값)
+  const link = yes24Link(d?.product_url ?? book.product_url);
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    if (!book) return;
+    if (!book || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -415,6 +428,7 @@ function BookPanel({ book }: { book: BookSummary | null }) {
       if (err instanceof ApiError && err.code === "LIBRARY_ITEM_EXISTS") setAdded("EXISTS");
       else setError(err);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -443,7 +457,8 @@ function BookPanel({ book }: { book: BookSummary | null }) {
           <p className="toc">{d.table_of_contents}</p>
         </details>
       ) : null}
-      <a className="link" href={book.product_url} target="_blank" rel="noopener noreferrer">YES24에서 보기 ↗</a>
+      {link ? <a className="link" href={link} target="_blank" rel="noopener noreferrer">YES24에서 보기 ↗</a> : null}
+      <p className="small muted">도서 정보 제공: YES24</p>
 
       {added === "EXISTS" ? (
         <p className="notice" role="status">

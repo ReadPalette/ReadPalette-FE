@@ -7,7 +7,7 @@ import { HalfStars, StarsText } from "@/components/HalfStars";
 import { ErrorNotice, PendingNote } from "@/components/Notice";
 import { api, ApiError } from "@/lib/api";
 import { FEATURES } from "@/lib/features";
-import { authorText, dotDate, isRealYmd, kstDate, kstYear, kstYmd, ratingWord, shortCategory } from "@/lib/format";
+import { authorText, dotDate, isRealYmd, kstDate, kstYear, kstYmd, ratingWord, shortCategory, yes24Link } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import { type Load, useLoad } from "@/lib/useLoad";
 import type { LibraryItem, ReadingNote, ReadingStatus, Tag } from "@/lib/types";
@@ -34,6 +34,9 @@ export default function LibraryPage() {
   // 완독 탭에서만: 완독한 해·달 (KST)
   const [finYear, setFinYear] = useState<number | null>(null);
   const [finMonth, setFinMonth] = useState<number | null>(null);
+  // 최근 10년 밖의 해는 직접 적는다. 적는 중인 글자와 안내 문구
+  const [yearTyping, setYearTyping] = useState<string | null>(null);
+  const [yearProblem, setYearProblem] = useState<string | null>(null);
 
   // 탭별 권수와 평균 별점은 요약 API 한 번으로. 못 불러오면 0 이 아니라 '—'
   const [summary, reloadSummary] = useLoad(() => api.stats.summary(), [], [version]);
@@ -62,24 +65,39 @@ export default function LibraryPage() {
     return { items, total_count: last.total_count, hasMore: last.page < last.total_pages };
   }, [tab, tagFilter, finYear, finMonth], [version, pageCount]);
   const filtered = tagFilter != null || (tab === "COMPLETED" && finYear != null);
-  const clearFilters = () => { setTagFilter(null); setFinYear(null); setFinMonth(null); setSelId(null); setPageCount(1); };
+  const clearFilters = () => { setTagFilter(null); setFinYear(null); setFinMonth(null); setYearTyping(null); setYearProblem(null); setSelId(null); setPageCount(1); };
 
   const items = list.state === "ok" && list.data ? list.data.items : [];
   const sel = items.find((r) => r.id === selId) ?? items[0] ?? null;
   const all = summary.state === "ok" ? STATUS_ORDER.reduce((a, s) => a + summary.data.status_counts[s], 0) : null;
   const thisYear = kstYear();
-  // 완독 시기 연도: 최근 10년 + 실제 완독 기록이 있는 해 (독서 기간을 오래전으로 고친 책도 거를 수 있게)
-  const [finYears] = useLoad(
-    () => (tab === "COMPLETED"
-      ? api.library.all({ status: "COMPLETED", sort: "finished_desc" }).then((r) => r.items.flatMap((it) => (it.finished_at ? [kstYear(it.finished_at)] : [])))
-      : Promise.resolve([] as number[])),
-    [tab === "COMPLETED"], [version],
-  );
+  // 완독 시기 연도: 최근 10년은 바로 고르고, 그 전 해는 직접 적는다.
+  // 연도 목록을 만들려고 완독한 책 전체를 불러오지 않는다 (책마다 YES24 조회가 생겨서, #31)
   const yearOptions = [...new Set([
     ...Array.from({ length: 10 }, (_, i) => thisYear - i),
-    ...(finYears.state === "ok" ? finYears.data : []),
     ...(finYear != null ? [finYear] : []),
   ])].sort((a, b) => b - a);
+
+  /** 완독 연도를 바꾸면 쪽 번호와 고른 책을 처음으로 돌린다. 연도를 비우면 달도 푼다 */
+  function pickYear(v: number | null) {
+    setFinYear(v);
+    if (v == null) setFinMonth(null);
+    setYearTyping(null);
+    setYearProblem(null);
+    setSelId(null);
+    setPageCount(1);
+  }
+
+  /** 직접 적은 연도 검사: 서버 약속(1900~9998년) 안이면서 올해(KST)를 넘지 않아야 한다 */
+  function applyTypedYear(e: React.FormEvent) {
+    e.preventDefault();
+    const raw = (yearTyping ?? "").trim();
+    const y = Number(raw);
+    if (!/^\d{4}$/.test(raw) || !Number.isInteger(y)) return setYearProblem("연도를 네 자리 숫자로 적어 주세요 (예: 2009)");
+    if (y > thisYear) return setYearProblem(`${thisYear}년보다 뒤의 해는 고를 수 없어요`);
+    if (y < 1900) return setYearProblem("1900년부터 거를 수 있어요");
+    pickYear(y);
+  }
 
   return (
     <>
@@ -96,7 +114,7 @@ export default function LibraryPage() {
 
       <div className="tabs" role="tablist" aria-label="읽기 상태">
         {STATUS_ORDER.map((s) => (
-          <button key={s} type="button" role="tab" aria-selected={tab === s} onClick={() => { setTab(s); setSelId(null); setPageCount(1); setFinYear(null); setFinMonth(null); }}>
+          <button key={s} type="button" role="tab" aria-selected={tab === s} onClick={() => { setTab(s); setSelId(null); setPageCount(1); setFinYear(null); setFinMonth(null); setYearTyping(null); setYearProblem(null); }}>
             {STATUS_LABEL[s]}
             <span>{summary.state === "loading" ? "·" : countOf(s) ?? "—"}</span>
           </button>
@@ -110,16 +128,32 @@ export default function LibraryPage() {
       {tab === "COMPLETED" ? (
         <div className="lib-filter" role="group" aria-label="완독 시기">
           <label htmlFor="fin-y" className="small">완독 시기</label>
-          <select id="fin-y" value={finYear ?? ""} onChange={(e) => { const v = e.target.value ? Number(e.target.value) : null; setFinYear(v); if (v == null) setFinMonth(null); setSelId(null); setPageCount(1); }}>
+          <select id="fin-y" value={yearTyping != null ? "type" : finYear ?? ""} onChange={(e) => {
+            const v = e.target.value;
+            if (v === "type") { setYearTyping(""); setYearProblem(null); return; }
+            pickYear(v ? Number(v) : null);
+          }}>
             <option value="">전체</option>
             {yearOptions.map((y) => <option key={y} value={y}>{y}년</option>)}
+            <option value="type">이전 연도 직접 입력…</option>
           </select>
-          <select aria-label="완독한 달" value={finMonth ?? ""} disabled={finYear == null} onChange={(e) => { setFinMonth(e.target.value ? Number(e.target.value) : null); setSelId(null); setPageCount(1); }}>
+          <select aria-label="완독한 달" value={finMonth ?? ""} disabled={finYear == null || yearTyping != null} onChange={(e) => { setFinMonth(e.target.value ? Number(e.target.value) : null); setSelId(null); setPageCount(1); }}>
             <option value="">모든 달</option>
             {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{m}월</option>)}
           </select>
+          {yearTyping != null ? (
+            <form className="year-in" onSubmit={applyTypedYear} noValidate style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <label className="sr" htmlFor="fin-y-type">완독한 해 (네 자리)</label>
+              <input className="line" id="fin-y-type" type="number" inputMode="numeric" min={1900} max={thisYear} placeholder="예: 2009" autoFocus
+                value={yearTyping} onChange={(e) => { setYearTyping(e.target.value); setYearProblem(null); }} aria-invalid={!!yearProblem}
+                aria-describedby={yearProblem ? "fin-y-err" : undefined} style={{ width: 96 }} />
+              <button className="btn sm">적용</button>
+              <button type="button" className="link" onClick={() => { setYearTyping(null); setYearProblem(null); }}>취소</button>
+            </form>
+          ) : null}
         </div>
       ) : null}
+      {tab === "COMPLETED" && yearProblem ? <p className="small period-err" id="fin-y-err" role="alert">{yearProblem}</p> : null}
       {FEATURES.tags && allTags.length ? (
         <div className="chips" role="group" aria-label="태그로 거르기" style={{ marginTop: 12 }}>
           {allTags.map((t) => (
@@ -546,7 +580,7 @@ function Editor({ item, onChanged, tags, reloadTags, onTagDeleted }: {
       {FEATURES.notes ? <Notes item={it} /> : null}
 
       <div className="actions">
-        {b ? <a className="link" href={b.product_url} target="_blank" rel="noopener noreferrer">YES24에서 보기 ↗</a> : <span />}
+        {yes24Link(b?.product_url) ? <a className="link" href={yes24Link(b?.product_url)!} target="_blank" rel="noopener noreferrer">YES24에서 보기 ↗</a> : <span />}
         {confirmDel ? (
           <span className="links">
             <button type="button" className="link danger" disabled={!!busy} onClick={() => run("delete", () => api.library.remove(it.id), "서재에서 뺐어요")}>정말 빼기</button>
@@ -585,6 +619,8 @@ function Notes({ item }: { item: LibraryItem }) {
   const data = notes.state === "ok" ? notes.data : null;
   const list: ReadingNote[] = data?.items ?? [];
   const lastPage = Math.max(1, data?.total_pages ?? 1);
+  // 다른 곳에서 지워져 쪽 수가 줄었으면 남아 있는 마지막 쪽으로 옮긴다
+  if (data && pageNo > lastPage) setPageNo(lastPage);
 
   /** 빈 쪽은 null. 숫자가 아니거나 범위를 벗어나면 안내 문구를 던진다 */
   function parsePage(raw: string): number | null {
