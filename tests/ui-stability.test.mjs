@@ -292,3 +292,80 @@ test("tree refresh clears a selected genre whose original ID becomes hidden by t
   assert.doesNotMatch(container.textContent, /선택한 분야의 책|성인 전용|분야 목록 새로 고침/);
   assert.match(container.textContent, /전체 베스트셀러 목록/);
 });
+
+test("selecting categories at any depth opens their children without duplicate lookups", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 7) });
+  const topResponse = Promise.withResolvers();
+  const leaf = { ...genre, id: "leaf", name: "세부 소설" };
+  const middle = { ...genre, id: "middle", name: "한국소설", children: [leaf] };
+  const top = { ...genre, id: "top", name: "문학", children: [middle] };
+  const other = {
+    ...genre, id: "other", name: "과학", selectable: false,
+    children: [{ ...genre, id: "other-child", name: "천문학" }],
+  };
+  const requests = [];
+  globalThis.fetch = async (raw) => {
+    const url = new URL(raw, "https://mock.invalid");
+    requests.push(url.pathname);
+    switch (url.pathname) {
+      case "/api/v1/books/category-tree": return Response.json({ items: [top, other] });
+      case "/api/v1/books/bestsellers": return Response.json(page([], 1, 1));
+      case "/api/v1/books/category-tree/top/bestsellers": return topResponse.promise;
+      case "/api/v1/books/category-tree/middle/bestsellers": return Response.json(browse([book(12, "중분류 도서")]));
+      case "/api/v1/books/category-tree/leaf/bestsellers": return Response.json(browse([book(13, "말단 도서")]));
+      default: return assert.fail(`Unexpected request: ${url.pathname}`);
+    }
+  };
+  const arrow = (label) => {
+    const target = container.querySelector(`button.cat-twist[aria-label="${label}"]`);
+    assert.ok(target, `Missing arrow: ${label}`);
+    return target;
+  };
+  const tap = (target) => target.dispatchEvent(new window.Event("click", { bubbles: true }));
+
+  await act(async () => root.render(createElement(SearchPage)));
+  requests.length = 0;
+  await click("과학");
+  await act(async () => tap(arrow("문학 펼치기")));
+  assert.equal(button("문학").getAttribute("aria-pressed"), "false");
+  assert.equal(button("문학").getAttribute("aria-expanded"), "true");
+  await act(async () => tap(arrow("문학 접기")));
+  assert.equal(button("문학").getAttribute("aria-expanded"), "false");
+  assert.deepEqual(requests, []);
+
+  await act(async () => {
+    tap(button("문학"));
+    tap(button("문학"));
+  });
+  assert.equal(button("문학").getAttribute("aria-expanded"), "true");
+  assert.equal(button("문학").getAttribute("aria-pressed"), "true");
+  assert.equal(button("과학").getAttribute("aria-expanded"), "true");
+  await click("문학");
+  assert.deepEqual(requests, ["/api/v1/books/category-tree/top/bestsellers"]);
+  await act(async () => topResponse.resolve(Response.json(browse([book(11, "대분류 도서")]))));
+  assert.match(container.textContent, /대분류 도서/);
+
+  await click("한국소설");
+  assert.equal(button("한국소설").getAttribute("aria-expanded"), "true");
+  assert.match(container.textContent, /중분류 도서/);
+  await click("한국소설");
+  assert.equal(button("한국소설").getAttribute("aria-expanded"), "true");
+  await act(async () => tap(arrow("한국소설 접기")));
+  assert.equal(button("한국소설").getAttribute("aria-pressed"), "true");
+  assert.equal(button("한국소설").getAttribute("aria-expanded"), "false");
+  await click("한국소설");
+  assert.equal(button("한국소설").getAttribute("aria-expanded"), "true");
+
+  await click("세부 소설");
+  assert.equal(button("세부 소설").getAttribute("aria-expanded"), null);
+  assert.equal(button("세부 소설").getAttribute("aria-pressed"), "true");
+  assert.match(container.textContent, /말단 도서/);
+  assert.equal(button("문학").getAttribute("aria-expanded"), "true");
+  assert.equal(button("한국소설").getAttribute("aria-expanded"), "true");
+  assert.equal(button("과학").getAttribute("aria-expanded"), "true");
+  assert.deepEqual(requests, [
+    "/api/v1/books/category-tree/top/bestsellers",
+    "/api/v1/books/category-tree/middle/bestsellers",
+    "/api/v1/books/category-tree/leaf/bestsellers",
+  ]);
+});

@@ -103,6 +103,7 @@ export default function SearchPage() {
   // '더 보기'용 같은 번호(ref): 늦게 온 이전 응답은 번호가 달라 버려진다
   const gen = useRef(0);
   const bGen = useRef(0);
+  const bFirstPending = useRef<string | null>(null); // 렌더 반영 전 같은 분야의 첫 조회가 중복되지 않게
   const bMoreLock = useRef(false); // 더 보기 연속 클릭 막기 (state 반영 전에도 바로 잠근다)
   const moreLock = useRef(false); // 쪽 번호 방식 '더 보기'도 같은 방식으로 잠근다
 
@@ -120,6 +121,7 @@ export default function SearchPage() {
 
   const clearBrowse = useCallback(() => {
     bGen.current += 1;
+    bFirstPending.current = null;
     bMoreLock.current = false;
     setBrowse(null);
   }, []);
@@ -132,7 +134,9 @@ export default function SearchPage() {
   }, [removedCategory, q, clearBrowse, reset]);
 
   async function browseFirst(id: string, notice?: string) {
+    if (bFirstPending.current === id) return;
     const my = ++bGen.current;
+    bFirstPending.current = id;
     const session = tokenStore.generation();
     const isCurrent = () => bGen.current === my && session === tokenStore.generation();
     bMoreLock.current = false;
@@ -144,6 +148,8 @@ export default function SearchPage() {
       setBrowse({ nodeId: id, status: "ok", items: mergeBooks([], r.items), cursor: r.next_cursor, partial: r.partial, truncated: r.truncated, moreBusy: false, notice });
     } catch (err) {
       if (isCurrent()) setBrowse({ nodeId: id, status: "error", error: err, items: [], cursor: null, partial: false, truncated: false, moreBusy: false });
+    } finally {
+      if (bGen.current === my) bFirstPending.current = null;
     }
   }
 
@@ -197,6 +203,10 @@ export default function SearchPage() {
   /** 분야 고르기 (null = 전체). 검색 상태는 지운다 */
   function choose(n: CategoryTreeNode | null) {
     const id = n?.id ?? null;
+    if (n?.children.length) {
+      // 이미 선택된 분야도 이름을 누르면 다시 펼칠 수 있다.
+      setExpanded((open) => open.has(n.id) ? open : new Set(open).add(n.id));
+    }
     // 같은 분야를 다시 눌러도 결과가 이미 있으면 다시 부르지 않는다 (결과가 없거나 실패했을 때만 부른다)
     const needsLoad = treeOn && n ? !(browse?.nodeId === id && browse.status !== "error") : first.state === "error";
     if (!q && id === nodeId && !needsLoad) return;
