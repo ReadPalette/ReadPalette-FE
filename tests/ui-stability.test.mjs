@@ -293,7 +293,7 @@ test("tree refresh clears a selected genre whose original ID becomes hidden by t
   assert.match(container.textContent, /전체 베스트셀러 목록/);
 });
 
-test("selecting categories at any depth opens their children without duplicate lookups", async (t) => {
+test("category names toggle children and keep the selected results without duplicate lookups", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 7) });
   const topResponse = Promise.withResolvers();
   const leaf = { ...genre, id: "leaf", name: "세부 소설" };
@@ -337,10 +337,11 @@ test("selecting categories at any depth opens their children without duplicate l
     tap(button("문학"));
     tap(button("문학"));
   });
-  assert.equal(button("문학").getAttribute("aria-expanded"), "true");
+  assert.equal(button("문학").getAttribute("aria-expanded"), "false");
   assert.equal(button("문학").getAttribute("aria-pressed"), "true");
   assert.equal(button("과학").getAttribute("aria-expanded"), "true");
   await click("문학");
+  assert.equal(button("문학").getAttribute("aria-expanded"), "true");
   assert.deepEqual(requests, ["/api/v1/books/category-tree/top/bestsellers"]);
   await act(async () => topResponse.resolve(Response.json(browse([book(11, "대분류 도서")]))));
   assert.match(container.textContent, /대분류 도서/);
@@ -349,10 +350,9 @@ test("selecting categories at any depth opens their children without duplicate l
   assert.equal(button("한국소설").getAttribute("aria-expanded"), "true");
   assert.match(container.textContent, /중분류 도서/);
   await click("한국소설");
-  assert.equal(button("한국소설").getAttribute("aria-expanded"), "true");
-  await act(async () => tap(arrow("한국소설 접기")));
-  assert.equal(button("한국소설").getAttribute("aria-pressed"), "true");
   assert.equal(button("한국소설").getAttribute("aria-expanded"), "false");
+  assert.equal(button("한국소설").getAttribute("aria-pressed"), "true");
+  assert.match(container.textContent, /중분류 도서/);
   await click("한국소설");
   assert.equal(button("한국소설").getAttribute("aria-expanded"), "true");
 
@@ -363,6 +363,10 @@ test("selecting categories at any depth opens their children without duplicate l
   assert.equal(button("문학").getAttribute("aria-expanded"), "true");
   assert.equal(button("한국소설").getAttribute("aria-expanded"), "true");
   assert.equal(button("과학").getAttribute("aria-expanded"), "true");
+  await act(async () => tap(arrow("문학 접기")));
+  assert.match(container.textContent, /말단 도서/);
+  await act(async () => tap(arrow("문학 펼치기")));
+  assert.equal(button("세부 소설").getAttribute("aria-pressed"), "true");
   assert.deepEqual(requests, [
     "/api/v1/books/category-tree/top/bestsellers",
     "/api/v1/books/category-tree/middle/bestsellers",

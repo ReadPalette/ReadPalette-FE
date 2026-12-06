@@ -204,8 +204,9 @@ export default function SearchPage() {
   function choose(n: CategoryTreeNode | null) {
     const id = n?.id ?? null;
     if (n?.children.length) {
-      // 이미 선택된 분야도 이름을 누르면 다시 펼칠 수 있다.
-      setExpanded((open) => open.has(n.id) ? open : new Set(open).add(n.id));
+      toggle(n.id);
+      // 선택한 분야의 펼침을 바꿀 때는 목록과 오류를 유지한다.
+      if (!q && id === nodeId) return;
     }
     // 같은 분야를 다시 눌러도 결과가 이미 있으면 다시 부르지 않는다 (결과가 없거나 실패했을 때만 부른다)
     const needsLoad = treeOn && n ? !(browse?.nodeId === id && browse.status !== "error") : first.state === "error";

@@ -6,7 +6,7 @@ import type { CategoryTreeNode } from "@/lib/types";
  * 분야 트리 (깊이 제한 없음, FE #28).
  * - 펼침(expanded)과 선택(selectedId)은 따로 관리한다. 펼치기만으로는 도서를 부르지 않는다.
  * - 표시할 노드는 화면에서 먼저 고른다. selectable=false인 상위 분류는 펼치기·접기 전용이다.
- * - 조회 가능한 노드의 이름을 누르면 선택하고, 하위가 있으면 펼친다. ▸ 버튼은 펼침 상태만 바꾼다.
+ * - 조회 가능한 노드의 이름을 누르면 선택하고, 하위가 있으면 펼침 상태를 바꾼다. ▸ 버튼은 펼침 상태만 바꾼다.
  * - 모든 칸이 button 이라 Tab·Enter·Space 로 움직일 수 있다.
  */
 export function CategoryTree({ nodes, selectedId, expanded, onToggle, onSelect, depth = 0 }: {
