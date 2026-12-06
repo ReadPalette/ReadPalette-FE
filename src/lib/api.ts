@@ -55,14 +55,12 @@ export const tokenStore = {
     return window.sessionStorage.getItem(TOKEN_KEY);
   },
   set(token: string) {
-    sessionGen += 1;
-    clearUserCooldowns();
     window.sessionStorage.setItem(TOKEN_KEY, token);
+    sessionGen += 1;
   },
   clear() {
-    sessionGen += 1;
-    clearUserCooldowns();
     window.sessionStorage.removeItem(TOKEN_KEY);
+    sessionGen += 1;
   },
   /** 지금 세션 번호. 요청을 보낼 때 적어 두고, 응답이 왔을 때 같은 세션인지 비교한다 */
   generation: () => sessionGen,
@@ -94,8 +92,35 @@ export class ApiError extends Error {
   }
 }
 
-/** Retry-After 를 아무리 길게 줘도 하루까지만 기다린다 (YES24 하루 한도는 KST 자정에 풀린다) */
-const MAX_RETRY_AFTER_SEC = 24 * 60 * 60;
+const HTTP_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const HTTP_WEEKDAYS = "Sun Mon Tue Wed Thu Fri Sat".split(" ");
+
+/** HTTP-date 의 표준 형식 및 두 가지 이전 형식 */
+function parseHttpDate(value: string, now: number): number {
+  const standard = /^(\w{3}), (\d{2}) (\w{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/.exec(value);
+  const legacy = /^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday), (\d{2})-(\w{3})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/.exec(value);
+  const asctime = /^(\w{3}) (\w{3}) ( \d|\d{2}) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/.exec(value);
+  const parts = standard ?? legacy ?? (asctime
+    && [asctime[0], asctime[1], asctime[3], asctime[2], asctime[7], asctime[4], asctime[5], asctime[6]]);
+  if (!parts) return NaN;
+  const [, weekday, day, month, year, hour, minute, second] = parts;
+  const monthIndex = HTTP_MONTHS.indexOf(month);
+  if (monthIndex < 0 || +hour > 23 || +minute > 59 || +second > 59) return NaN;
+
+  const date = new Date(0);
+  date.setUTCHours(+hour, +minute, +second);
+  if (legacy) {
+    const limit = new Date(now);
+    limit.setUTCFullYear(limit.getUTCFullYear() + 50);
+    const limitYear = limit.getUTCFullYear();
+    date.setUTCFullYear(limitYear - ((limitYear - +year + 100) % 100), monthIndex, +day);
+    if (date > limit) date.setUTCFullYear(date.getUTCFullYear() - 100, monthIndex, +day);
+  } else {
+    date.setUTCFullYear(+year, monthIndex, +day);
+  }
+  if (date.getUTCMonth() !== monthIndex || date.getUTCDate() !== +day || HTTP_WEEKDAYS[date.getUTCDay()] !== weekday.slice(0, 3)) return NaN;
+  return date.getTime();
+}
 
 /**
  * Retry-After 헤더 → 기다릴 초. 초(숫자)와 HTTP 날짜 형식을 모두 읽는다.
@@ -104,14 +129,8 @@ const MAX_RETRY_AFTER_SEC = 24 * 60 * 60;
 export function parseRetryAfter(value: string | null | undefined, now = Date.now()): number | null {
   const v = value?.trim();
   if (!v) return null;
-  if (/^\d+$/.test(v)) {
-    const sec = Number(v);
-    return sec > 0 ? Math.min(sec, MAX_RETRY_AFTER_SEC) : null;
-  }
-  const at = Date.parse(v);
-  if (Number.isNaN(at)) return null;
-  const sec = Math.ceil((at - now) / 1000);
-  return sec > 0 ? Math.min(sec, MAX_RETRY_AFTER_SEC) : null;
+  const sec = /^\d+$/.test(v) ? Number(v) : Math.ceil((parseHttpDate(v, now) - now) / 1000);
+  return sec > 0 && Number.isSafeInteger(now + sec * 1000) ? sec : null;
 }
 
 /**
@@ -127,14 +146,38 @@ function limitGroup(method: string, path: string): string | null {
   return null;
 }
 
-/** 로그인한 사람별로도 세는 묶음. 세션이 바뀌면 이 묶음의 쉬는 시간은 지운다 (IP로만 세는 가입·로그인은 그대로) */
-const USER_GROUPS = ["books", "personalization", "library"];
+/** 429 응답은 사용자/IP 제한을 구분하지 않으므로 로그인 세션을 넘어 유지한다. */
+type Cooldown = { until: number; status: number; code: string };
+const cooldowns = new Map<string, Cooldown>();
+const cooldownListeners = new Set<() => void>();
 
-/** 묶음(또는 API)별 '이때까지 보내지 않음' */
-const cooldowns = new Map<string, { until: number; status: number; code: string }>();
+export function subscribeCooldown(listener: () => void) {
+  cooldownListeners.add(listener);
+  return () => { cooldownListeners.delete(listener); };
+}
 
-function clearUserCooldowns() {
-  for (const key of USER_GROUPS) cooldowns.delete(key);
+function activeCooldown(endpoint: string, now = Date.now()): Cooldown | undefined {
+  const [method, path] = endpoint.split(" ");
+  if (!path) return undefined;
+  const group = limitGroup(method, path);
+  const groupWait = group ? cooldowns.get(group) : undefined;
+  const endpointWait = cooldowns.get(endpoint);
+  const longest = (groupWait?.until ?? 0) > (endpointWait?.until ?? 0) ? groupWait : endpointWait;
+  return longest && longest.until > now ? longest : undefined;
+}
+
+export function cooldownUntil(endpoint: string): number {
+  return activeCooldown(endpoint.replace(/\/\d+/g, "/{id}"))?.until ?? 0;
+}
+
+function rememberCooldown(key: string, until: number, status: number, code: string) {
+  const now = Date.now();
+  if (until <= now || until <= (cooldowns.get(key)?.until ?? 0)) return;
+  for (const [key, cd] of cooldowns) {
+    if (cd.until <= now) cooldowns.delete(key);
+  }
+  cooldowns.set(key, { until, status, code });
+  cooldownListeners.forEach((listener) => listener());
 }
 
 function waitMessage(status: number) {
@@ -146,14 +189,18 @@ function waitMessage(status: number) {
 /** 로그아웃·다른 계정 로그인 뒤에 도착한 이전 세션의 응답. 화면에 쓰지 않고 버린다 */
 export const STALE_SESSION = "STALE_SESSION";
 
+export function staleSessionError(endpoint = "") {
+  return new ApiError(0, STALE_SESSION, "로그인 상태가 바뀌어서 이전 요청 결과를 버렸어요.", [], endpoint);
+}
+
 type Query = Record<string, string | number | undefined | null>;
 
 async function request<T>(
   method: string,
   path: string,
-  opts: { body?: unknown; query?: Query; auth?: boolean } = {},
+  opts: { body?: unknown; query?: Query; auth?: boolean; pendingToken?: string } = {},
 ): Promise<T> {
-  const { body, query, auth = true } = opts;
+  const { body, query, auth = true, pendingToken } = opts;
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query ?? {})) {
     if (v !== undefined && v !== null && v !== "") params.set(k, String(v));
@@ -163,34 +210,35 @@ async function request<T>(
   const endpoint = `${method} ${path.replace(/\/\d+/g, "/{id}")}`;
 
   // 요청 제한(429)이나 외부 장애(503)로 쉬는 중인 묶음이면 서버에 보내지 않고 바로 알린다 (자동 반복 요청 방지)
-  const group = limitGroup(method, path);
-  for (const key of group ? [group, endpoint] : [endpoint]) {
-    const cd = cooldowns.get(key);
-    if (!cd) continue;
-    if (cd.until > Date.now()) throw new ApiError(cd.status, cd.code, waitMessage(cd.status), [], endpoint, cd.until);
-    cooldowns.delete(key);
-  }
+  const cd = activeCooldown(endpoint);
+  if (cd) throw new ApiError(cd.status, cd.code, waitMessage(cd.status), [], endpoint, cd.until);
 
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const token = tokenStore.get();
-  if (auth && token) headers.Authorization = `Bearer ${token}`;
+  const token = pendingToken ?? (auth ? tokenStore.get() : null);
+  if (token) headers.Authorization = `Bearer ${token}`;
   // 이 요청을 보낸 로그인 세션. 응답이 왔을 때 세션이 바뀌었으면 결과를 버린다
   const gen = tokenStore.generation();
-  const stale = () =>
-    new ApiError(0, STALE_SESSION, "로그인 상태가 바뀌어서 이전 요청 결과를 버렸어요.", [], endpoint);
+  const checkSession = () => {
+    if (auth && gen !== tokenStore.generation()) throw staleSessionError(endpoint);
+  };
 
   let res: Response;
   try {
     res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    if (auth && gen !== tokenStore.generation()) throw stale();
+    checkSession();
     throw new ApiError(0, "NETWORK_ERROR", "서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.", [], endpoint);
   }
 
-  // 로그아웃했거나 다른 계정(같은 계정의 새 로그인 포함)으로 바뀐 뒤 도착한 응답:
-  // 새 세션의 화면에 섞이지 않게 버리고, 401 이어도 새 세션의 토큰을 지우지 않는다
-  if (auth && gen !== tokenStore.generation()) throw stale();
+  const receivedAt = Date.now();
+  const waitSec = res.status === 429 || res.status === 503
+    ? parseRetryAfter(res.headers.get("Retry-After"), receivedAt) : null;
+  const retryAt = waitSec == null ? null : receivedAt + waitSec * 1000;
+  const group = limitGroup(method, path);
+  // 429 는 응답 헤더만으로 제한 범위를 알 수 있다. 몸체가 늦어도 같은 묶음을 기다린다.
+  if (res.status === 429 && retryAt != null) rememberCooldown(group ?? endpoint, retryAt, 429, "RATE_LIMITED");
+  if (retryAt == null) checkSession();
 
   if (res.status === 204) return undefined as T;
 
@@ -201,26 +249,27 @@ async function request<T>(
     // Next 프록시가 백엔드에 닿지 못하면 HTML 500을 돌려준다
   }
 
+  const err = !res.ok ? (data as ApiErrorBody | null)?.error : undefined;
+  // 도서 API 는 외부 조회 제한을 공유한다. 서재 등은 영향을 받은 API만 기다린다.
+  if (res.status === 503 && retryAt != null) {
+    const code = err?.code ?? "NETWORK_ERROR";
+    const key = group === "books" && code === "UPSTREAM_UNAVAILABLE" ? group : endpoint;
+    rememberCooldown(key, retryAt, 503, code);
+  }
+
+  checkSession();
   if (!res.ok) {
-    const err = (data as ApiErrorBody | null)?.error;
-    const waitSec = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("Retry-After")) : null;
-    const retryAt = waitSec != null ? Date.now() + waitSec * 1000 : null;
     const code = err?.code ?? (res.status === 429 ? "RATE_LIMITED" : "NETWORK_ERROR");
     const message =
       res.status === 429 ? waitMessage(429)
         : err ? err.message
           : "서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
-    const apiError = new ApiError(res.status, code, message, err?.details ?? [], endpoint, retryAt);
-    if (retryAt != null) {
-      // 429·YES24 장애(503)는 서버가 세는 묶음 전체를, 그 밖의 503 은 이 API만 잠시 쉰다
-      const key = group && (res.status === 429 || code === "UPSTREAM_UNAVAILABLE") ? group : endpoint;
-      cooldowns.set(key, { until: retryAt, status: res.status, code });
-    }
     if (res.status === 401 && auth) {
       tokenStore.clear();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
-    throw apiError;
+    const until = res.status === 429 || res.status === 503 ? activeCooldown(endpoint)?.until ?? retryAt : null;
+    throw new ApiError(res.status, code, message, err?.details ?? [], endpoint, until);
   }
   return data as T;
 }
@@ -232,6 +281,7 @@ export const api = {
   login: (body: { email: string; password: string }) =>
     request<TokenResponse>("POST", "/auth/login", { body, auth: false }),
   me: () => request<User>("GET", "/users/me"),
+  meWithToken: (pendingToken: string) => request<User>("GET", "/users/me", { auth: false, pendingToken }),
 
   // 4. 도서
   searchBooks: (q: string, page = 1, page_size = 20) =>
@@ -286,11 +336,13 @@ export const api = {
       q: Omit<LibraryQuery, "page" | "page_size"> = {},
       keepGoing: (page: PageList<LibraryItem>) => boolean = () => true,
     ): Promise<{ items: LibraryItem[]; total_count: number; complete: boolean }> => {
+      const session = tokenStore.generation();
       const items: LibraryItem[] = [];
       let total = 0;
       let complete = false;
       for (let page = 1; page <= ALL_PAGE_LIMIT; page++) {
         const r = await api.library.list({ ...q, page, page_size: 50 });
+        if (session !== tokenStore.generation()) throw staleSessionError();
         total = r.total_count;
         items.push(...r.items);
         if (page >= r.total_pages || !keepGoing(r)) {

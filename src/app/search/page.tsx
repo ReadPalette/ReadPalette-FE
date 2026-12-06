@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CategoryTree } from "@/components/CategoryTree";
 import { Cover } from "@/components/Cover";
 import { ErrorNotice, RetryWait, useRetryWait } from "@/components/Notice";
-import { api, ApiError, errorText } from "@/lib/api";
-import { ALL_CATEGORY_ID, pathTo, topLevel, treeFromCategories } from "@/lib/categoryTree";
+import { api, ApiError, cooldownUntil, errorText, tokenStore } from "@/lib/api";
+import { ALL_CATEGORY_ID, filterCategoryTree, pathTo, topLevel, treeFromCategories } from "@/lib/categoryTree";
 import { FEATURES } from "@/lib/features";
 import { fixtureTreeApi, useCategoryFixture } from "@/lib/fixtures/useCategoryFixture";
 import { isEbook, pad2, shortCategory, year, yes24Link } from "@/lib/format";
@@ -56,16 +56,25 @@ export default function SearchPage() {
   const [selId, setSelId] = useState<number | null>(null);
 
   const [tree, reloadTree] = useLoad(
-    () => (treeOn ? treeApi.categoryTree().then((r) => r.items) : api.categories().then((r) => topLevel(treeFromCategories(r.items)))),
+    async () => {
+      const nodes = treeOn
+        ? (await treeApi.categoryTree()).items
+        : topLevel(treeFromCategories((await api.categories()).items));
+      return filterCategoryTree(nodes);
+    },
     [treeOn],
   );
   const nodes = tree.state === "ok" ? tree.data : [];
   const selPath = nodeId ? pathTo(nodes, nodeId) : [];
   const selNode = selPath.at(-1) ?? null;
+  const removedCategory = tree.state === "ok" && nodeId != null && !selNode?.selectable;
 
   // 쪽 번호 방식(검색·기존 베스트셀러)에서 부를 분류. 커서 방식 장르 탐색이면 null
   const pageCat = q ? null : !nodeId ? ALL_CATEGORY_ID : !treeOn ? (selNode?.sources[0]?.category_id ?? null) : null;
   const pageMode = !!q || !!pageCat;
+  const pageEndpoint = q ? "GET /books/search" : "GET /books/bestsellers";
+  const browseEndpoint = !fixture && nodeId
+    ? `GET /books/category-tree/${encodeURIComponent(nodeId)}/bestsellers` : "";
 
   // 검색할 때마다 오르는 번호. 첫 페이지도 이 번호로 구분해서,
   // A → B → 다시 A 로 와도 예전 A 결과를 잠깐 보여 주지 않고, 같은 검색어를 다시 찾으면 새로 불러온다
@@ -87,23 +96,18 @@ export default function SearchPage() {
 
   // 장르 탐색(커서) 상태. 노드를 고를 때(이벤트)만 부르고, 렌더·펼치기로는 부르지 않는다
   const [browse, setBrowse] = useState<Browse | null>(null);
-  // 분야 목록을 새로 받았더니 고른 분야가 사라졌다(404 뒤 새로 고침 등) → 선택과 그 분야의 결과를 지우고 '전체'로
-  if (tree.state === "ok" && nodeId && !selPath.length) {
-    setNodeId(null);
-    setBrowse(null);
-    setSelId(null);
-  }
-  const browseOn = !pageMode && !!browse && browse.nodeId === nodeId;
-  const items = browseOn ? browse.items : pageMode ? pageItems : [];
+  const browseOn = !removedCategory && !pageMode && !!browse && browse.nodeId === nodeId;
+  const items = removedCategory ? [] : browseOn ? browse.items : pageMode ? pageItems : [];
   const sel = items.find((b) => b.yes24_item_id === selId) ?? null;
 
   // '더 보기'용 같은 번호(ref): 늦게 온 이전 응답은 번호가 달라 버려진다
   const gen = useRef(0);
   const bGen = useRef(0);
+  const bFirstPending = useRef<string | null>(null); // 렌더 반영 전 같은 분야의 첫 조회가 중복되지 않게
   const bMoreLock = useRef(false); // 더 보기 연속 클릭 막기 (state 반영 전에도 바로 잠근다)
   const moreLock = useRef(false); // 쪽 번호 방식 '더 보기'도 같은 방식으로 잠근다
 
-  function reset(nextQ: string, nextNode = nodeId) {
+  const reset = useCallback((nextQ: string, nextNode: string | null) => {
     gen.current += 1;
     moreLock.current = false; // 새 조건의 첫 '더 보기'를 이전 요청이 막지 않게
     setSearchNo(gen.current);
@@ -113,59 +117,83 @@ export default function SearchPage() {
     setMoreBusy(false);
     setQ(nextQ);
     setNodeId(nextNode);
-  }
+  }, []);
+
+  const clearBrowse = useCallback(() => {
+    bGen.current += 1;
+    bFirstPending.current = null;
+    bMoreLock.current = false;
+    setBrowse(null);
+  }, []);
+
+  // 분류 갱신으로 선택이 사라지면 화면을 그리기 전에 두 조회 방식의 요청·결과를 초기화한다.
+  useLayoutEffect(() => {
+    if (!removedCategory) return;
+    clearBrowse();
+    reset(q, null);
+  }, [removedCategory, q, clearBrowse, reset]);
 
   async function browseFirst(id: string, notice?: string) {
+    if (bFirstPending.current === id) return;
     const my = ++bGen.current;
+    bFirstPending.current = id;
+    const session = tokenStore.generation();
+    const isCurrent = () => bGen.current === my && session === tokenStore.generation();
     bMoreLock.current = false;
     setSelId(null);
     setBrowse({ nodeId: id, status: "loading", items: [], cursor: null, partial: false, truncated: false, moreBusy: false, notice });
     try {
       const r = await treeApi.categoryBooks(id);
-      if (bGen.current !== my) return;
+      if (!isCurrent()) return;
       setBrowse({ nodeId: id, status: "ok", items: mergeBooks([], r.items), cursor: r.next_cursor, partial: r.partial, truncated: r.truncated, moreBusy: false, notice });
     } catch (err) {
-      if (bGen.current === my) setBrowse({ nodeId: id, status: "error", error: err, items: [], cursor: null, partial: false, truncated: false, moreBusy: false });
+      if (isCurrent()) setBrowse({ nodeId: id, status: "error", error: err, items: [], cursor: null, partial: false, truncated: false, moreBusy: false });
+    } finally {
+      if (bGen.current === my) bFirstPending.current = null;
     }
   }
 
   async function browseMore() {
-    if (!browse || browse.status !== "ok" || !browse.cursor || bMoreLock.current) return;
+    if (!browseOn || !browse || browse.status !== "ok" || !browse.cursor || bMoreLock.current || cooldownUntil(browseEndpoint)) return;
     bMoreLock.current = true;
     const my = bGen.current;
+    const session = tokenStore.generation();
+    const isCurrent = () => bGen.current === my && session === tokenStore.generation();
     const { nodeId: id, cursor } = browse;
     setBrowse((b) => b && { ...b, moreBusy: true, moreError: undefined });
     try {
       const r = await treeApi.categoryBooks(id, cursor); // 서버가 준 커서를 그대로 넘긴다
-      if (bGen.current !== my) return;
+      if (!isCurrent()) return;
       setBrowse((b) => b && {
         ...b, moreBusy: false, items: mergeBooks(b.items, r.items), cursor: r.next_cursor,
         partial: b.partial || r.partial, truncated: b.truncated || r.truncated, notice: undefined,
       });
     } catch (err) {
-      if (bGen.current !== my) return;
+      if (!isCurrent()) return;
       // 409: 그 사이 목록이 바뀌었다 → 목록·커서를 버리고 첫 결과를 한 번만 다시 부른다 (자동 반복 없음)
       if (err instanceof ApiError && err.status === 409) return void browseFirst(id, "도서 목록이 바뀌어서 처음부터 다시 불러왔어요.");
       setBrowse((b) => b && { ...b, moreBusy: false, moreError: err });
     } finally {
-      if (bGen.current === my) bMoreLock.current = false;
+      if (isCurrent()) bMoreLock.current = false;
     }
   }
 
   async function more() {
-    if (!last || moreLock.current) return;
+    if (removedCategory || !last || moreLock.current || cooldownUntil(pageEndpoint)) return;
     moreLock.current = true;
     const my = gen.current;
+    const session = tokenStore.generation();
+    const isCurrent = () => gen.current === my && session === tokenStore.generation();
     setMoreBusy(true);
     setMoreError(null);
     try {
       const next = await (q ? api.searchBooks(q, last.page + 1) : api.bestsellers(pageCat ?? ALL_CATEGORY_ID, last.page + 1));
-      if (gen.current === my) setPages((p) => [...p, next]);
+      if (isCurrent()) setPages((p) => [...p, next]);
     } catch (err) {
-      if (gen.current === my) setMoreError(err);
+      if (isCurrent()) setMoreError(err);
     } finally {
       // 그 사이 조건이 바뀌었으면 새 조건의 잠금은 건드리지 않는다
-      if (gen.current === my) {
+      if (isCurrent()) {
         moreLock.current = false;
         setMoreBusy(false);
       }
@@ -175,6 +203,11 @@ export default function SearchPage() {
   /** 분야 고르기 (null = 전체). 검색 상태는 지운다 */
   function choose(n: CategoryTreeNode | null) {
     const id = n?.id ?? null;
+    if (n?.children.length) {
+      toggle(n.id);
+      // 선택한 분야의 펼침을 바꿀 때는 목록과 오류를 유지한다.
+      if (!q && id === nodeId) return;
+    }
     // 같은 분야를 다시 눌러도 결과가 이미 있으면 다시 부르지 않는다 (결과가 없거나 실패했을 때만 부른다)
     const needsLoad = treeOn && n ? !(browse?.nodeId === id && browse.status !== "error") : first.state === "error";
     if (!q && id === nodeId && !needsLoad) return;
@@ -183,8 +216,7 @@ export default function SearchPage() {
     if (treeOn && n) {
       void browseFirst(n.id);
     } else {
-      bGen.current += 1; // 진행 중이던 장르 조회 응답은 버린다
-      setBrowse(null);
+      clearBrowse();
     }
   }
 
@@ -198,14 +230,13 @@ export default function SearchPage() {
       else if (treeOn && nodeId && !(browse?.nodeId === nodeId && browse.status !== "error")) void browseFirst(nodeId);
       return;
     }
-    bGen.current += 1;
-    setBrowse(null);
-    reset(nextQ);
+    clearBrowse();
+    reset(nextQ, nodeId);
   }
 
   function backToBrowse() {
     setInput("");
-    reset("");
+    reset("", nodeId);
     if (treeOn && nodeId) void browseFirst(nodeId);
   }
 
@@ -218,7 +249,8 @@ export default function SearchPage() {
     });
   }
 
-  const moreWait = useRetryWait(browse?.moreError);
+  const pageWait = useRetryWait(moreError, pageMode ? pageEndpoint : "");
+  const moreWait = useRetryWait(browse?.moreError, browseOn ? browseEndpoint : "");
   const pathText = selPath.map((n) => n.name).join(" › ");
   const multiSource = (selNode?.sources.length ?? 0) > 1;
   const heading = q
@@ -269,6 +301,8 @@ export default function SearchPage() {
             <>
               {first.state === "loading" ? <p className="loading">찾는 중이에요…</p> : null}
               {first.state === "error" ? <ErrorNotice error={first.error} onRetry={reload} /> : null}
+              {!q && nodeId && first.error instanceof ApiError && first.error.status === 404
+                ? <button type="button" className="link" onClick={reloadTree}>분야 목록 새로 고침</button> : null}
               {first.state === "ok" && !pageItems.length ? (
                 q ? (
                   <div className="empty">
@@ -306,8 +340,10 @@ export default function SearchPage() {
           {pageMode ? (
             <>
               {moreError ? <ErrorNotice error={moreError} onRetry={more} /> : null}
+              {!q && nodeId && moreError instanceof ApiError && moreError.status === 404
+                ? <button type="button" className="link" onClick={reloadTree}>분야 목록 새로 고침</button> : null}
               {last && last.page < last.total_pages ? (
-                <button type="button" className="btn sm more" onClick={more} disabled={moreBusy}>
+                <button type="button" className="btn sm more" onClick={more} disabled={moreBusy || pageWait > 0}>
                   {moreBusy ? "불러오는 중…" : `더 보기 (${pageItems.length} / ${last.total_count})`}
                 </button>
               ) : null}
@@ -315,9 +351,11 @@ export default function SearchPage() {
           ) : browse && browseOn ? (
             <>
               {browse.moreError ? <p className="notice err" role="alert">{browseErrorText(browse.moreError)}<RetryWait seconds={moreWait} />
-                {canRetry(browse.moreError) ? <button type="button" className="link" onClick={browseMore} disabled={moreWait > 0}>다시 시도</button> : null}</p> : null}
+                {canRetry(browse.moreError) ? <button type="button" className="link" onClick={browseMore} disabled={browse.moreBusy || moreWait > 0}>다시 시도</button> : null}
+                {browse.moreError instanceof ApiError && browse.moreError.status === 404 ? <button type="button" className="link" onClick={reloadTree}>분야 목록 새로 고침</button> : null}
+              </p> : null}
               {browse.status === "ok" && browse.cursor ? (
-                <button type="button" className="btn sm more" onClick={browseMore} disabled={browse.moreBusy}>
+                <button type="button" className="btn sm more" onClick={browseMore} disabled={browse.moreBusy || moreWait > 0}>
                   {browse.moreBusy ? "불러오는 중…" : "더 보기"}
                 </button>
               ) : null}

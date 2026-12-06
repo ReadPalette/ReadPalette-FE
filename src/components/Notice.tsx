@@ -1,25 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ApiError, errorText } from "@/lib/api";
+import { useCallback, useSyncExternalStore } from "react";
+import { ApiError, cooldownUntil, errorText, subscribeCooldown } from "@/lib/api";
+
+const noWait = () => 0;
 
 /**
  * 서버가 Retry-After 로 기다리라고 한 오류면, 다시 시도까지 남은 초를 1초마다 줄여 돌려준다.
  * 기다릴 필요가 없으면 0
  */
-export function useRetryWait(error: unknown): number {
-  const at = error instanceof ApiError ? error.retryAt : null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (at == null) return;
+export function useRetryWait(error: unknown, endpoint?: string): number {
+  const apiError = error instanceof ApiError ? error : null;
+  const route = endpoint ?? apiError?.endpoint ?? "";
+  const routeUntil = useSyncExternalStore(subscribeCooldown, () => route ? cooldownUntil(route) : 0, noWait);
+  const at = Math.max(apiError?.retryAt ?? 0, routeUntil);
+  const getSeconds = useCallback(() => Math.max(0, Math.ceil((at - Date.now()) / 1000)), [at]);
+  const subscribe = useCallback((onChange: () => void) => {
+    if (!getSeconds()) return () => {};
     const id = window.setInterval(() => {
-      const t = Date.now();
-      setNow(t);
-      if (t >= at) window.clearInterval(id);
+      onChange();
+      if (!getSeconds()) window.clearInterval(id);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [at]);
-  return at != null && at > now ? Math.ceil((at - now) / 1000) : 0;
+  }, [getSeconds]);
+  return useSyncExternalStore(subscribe, getSeconds, noWait);
 }
 
 /** "45초", "3분", "2시간" */

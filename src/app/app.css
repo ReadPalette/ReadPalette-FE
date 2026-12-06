@@ -247,7 +247,6 @@ input.line::placeholder, textarea.line::placeholder { color: var(--muted); }
 .facets .cat-row button { border-bottom: 0; }
 .facets .cat-twist { display: flex; justify-content: center; align-items: center; padding: 0; min-height: 40px; font: 11px var(--mono); color: var(--muted); }
 .facets .cat-name { min-width: 0; overflow-wrap: anywhere; }
-.facets .cat-name.group { color: var(--ink2); font-weight: 600; }
 .facets .cat-twist:focus-visible, .facets .cat-name:focus-visible, .facets .cat-all:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .cat-path { color: var(--muted); }
 .facets .cat-name.off { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 40px; padding: 0 2px; font-size: 15px; color: var(--muted); cursor: default; }

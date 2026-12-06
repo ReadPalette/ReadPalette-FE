@@ -1,13 +1,13 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api, tokenStore, UNAUTHORIZED_EVENT } from "./api";
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { api, staleSessionError, tokenStore, UNAUTHORIZED_EVENT } from "./api";
 import type { User } from "./types";
 
 type AuthState =
   | { status: "loading"; user: null }
   | { status: "signedOut"; user: null }
-  | { status: "signedIn"; user: User };
+  | { status: "signedIn"; user: User; session: number };
 
 interface AuthApi {
   state: AuthState;
@@ -20,45 +20,67 @@ const AuthContext = createContext<AuthApi | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading", user: null });
+  const attempt = useRef(0);
 
   // 처음 열 때: 저장된 토큰이 있으면 /users/me 로 확인
   useEffect(() => {
     let alive = true;
+    const session = tokenStore.generation();
     const token = tokenStore.get();
     const check = token ? api.me() : Promise.reject(new Error("no token"));
     check
-      .then((user) => alive && setState({ status: "signedIn", user }))
-      .catch(() => alive && setState({ status: "signedOut", user: null }));
+      .then((user) => {
+        if (alive && session === tokenStore.generation()) setState({ status: "signedIn", user, session });
+      })
+      .catch(() => {
+        if (alive && session === tokenStore.generation()) setState({ status: "signedOut", user: null });
+      });
     const onUnauthorized = () => setState({ status: "signedOut", user: null });
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => {
       alive = false;
+      attempt.current += 1;
       window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const t = await api.login({ email, password });
-    tokenStore.set(t.access_token);
-    const user = await api.me();
-    setState({ status: "signedIn", user });
+  const signIn = useCallback(async (email: string, password: string, nickname?: string) => {
+    const id = ++attempt.current;
+    const checkAttempt = () => {
+      if (id !== attempt.current) throw staleSessionError();
+    };
+    try {
+      if (nickname !== undefined) {
+        await api.register({ email, password, nickname });
+        checkAttempt();
+      }
+      const { access_token } = await api.login({ email, password });
+      checkAttempt();
+      // 확인 중인 토큰은 다른 요청이나 이미 로그인한 계정의 상태에 영향을 주지 않는다.
+      const user = await api.meWithToken(access_token);
+      checkAttempt();
+      tokenStore.set(access_token);
+      setState({ status: "signedIn", user, session: tokenStore.generation() });
+    } catch (error) {
+      checkAttempt();
+      throw error;
+    }
   }, []);
 
-  const register = useCallback(
-    async (email: string, password: string, nickname: string) => {
-      await api.register({ email, password, nickname });
-      await login(email, password);
-    },
-    [login],
-  );
+  const login = useCallback((email: string, password: string) => signIn(email, password), [signIn]);
 
   const logout = useCallback(() => {
+    attempt.current += 1;
     tokenStore.clear();
     setState({ status: "signedOut", user: null });
   }, []);
 
-  const value = useMemo(() => ({ state, login, register, logout }), [state, login, register, logout]);
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  const value = useMemo(() => ({ state, login, register: signIn, logout }), [state, login, signIn, logout]);
+  return (
+    <AuthContext.Provider value={value}>
+      <Fragment key={state.status === "signedIn" ? state.session : "guest"}>{children}</Fragment>
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

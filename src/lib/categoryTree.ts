@@ -48,6 +48,29 @@ export function topLevel(roots: CategoryTreeNode[]): CategoryTreeNode[] {
   return roots;
 }
 
+// 붙여 쓴 장르명도 허용하되, 연도나 '19금융'처럼 우연히 겹치는 문자열은 구분한다.
+const ADULT_MARKER = /(?:^|[^\p{L}\p{N}])(?:19\s*(?:bl|금|세\s*이상|세\s*미만\s*(?:이용|구매|열람|관람|구독)\s*불가)|성인\s*(?:전용관?|용|bl)|청소년\s*(?:이용|관람)\s*불가)(?=$|[^\p{L}\p{N}]|bl|로맨스|(?:장르)?소설|만화|웹툰)/iu;
+
+function isAdultLabel(label: string): boolean {
+  const normalized = label.normalize("NFKC").trim();
+  return normalized === "성인" || ADULT_MARKER.test(normalized);
+}
+
+/** 책 찾기에 표시할 가지를 고른다. 서버의 ID, 원본 분류, 조회 가능 여부는 보존한다. */
+export function filterCategoryTree(nodes: CategoryTreeNode[]): CategoryTreeNode[] {
+  const visible: CategoryTreeNode[] = [];
+  for (const node of nodes) {
+    const adultSource = node.sources.some((source) =>
+      isAdultLabel(source.category_name) || source.category_full_path.split(/[>＞]/).some(isAdultLabel),
+    );
+    if (isAdultLabel(node.name) || adultSource) continue;
+
+    const children = filterCategoryTree(node.children);
+    if (node.selectable || children.length) visible.push({ ...node, children });
+  }
+  return visible;
+}
+
 /** id 까지 내려가는 경로 (루트 → 노드). 없으면 [] */
 export function pathTo(nodes: CategoryTreeNode[], id: string): CategoryTreeNode[] {
   for (const n of nodes) {

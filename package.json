@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:stability": "node --import ./tests/register-typescript.mjs --test tests/*.test.mjs"
   },
   "dependencies": {
     "next": "16.5.0",
@@ -20,6 +21,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "linkedom": "^0.18.15",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }
